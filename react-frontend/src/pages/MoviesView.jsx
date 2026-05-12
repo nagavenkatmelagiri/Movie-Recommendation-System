@@ -1,6 +1,9 @@
 import React, { useEffect, useState } from "react";
+import axios from "axios";
 
 function MoviesView({
+  userId,
+  onWatchlistAdded,
   searchMovies,
   averageRatings,
   ratingInputs,
@@ -73,6 +76,27 @@ function MoviesView({
     return "0.0";
   };
 
+  const addToWatchlist = async (movie) => {
+    const normalizedUserId = Number(userId);
+    const movieId = Number(movie?.movieId);
+
+    if (!Number.isInteger(normalizedUserId) || normalizedUserId <= 0) {
+      onWatchlistAdded?.(null);
+      return;
+    }
+
+    if (!Number.isInteger(movieId) || movieId <= 0) {
+      return;
+    }
+
+    try {
+      await axios.post(`http://localhost:8080/watchlist/${normalizedUserId}/${movieId}`);
+      onWatchlistAdded?.(movie);
+    } catch {
+      onWatchlistAdded?.(null);
+    }
+  };
+
   return (
     <main className="movies-page">
       <section className="movies-toolbar">
@@ -134,6 +158,10 @@ function MoviesView({
                       Rate
                     </button>
                   </div>
+
+                  <button onClick={() => addToWatchlist(movie)}>
+                    ⭐ Add to Watchlist
+                  </button>
                 </div>
               </article>
               );

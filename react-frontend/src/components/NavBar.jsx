@@ -14,6 +14,12 @@ function NavBar({ token }) {
       <NavLink to="/movies" className={({ isActive }) => (isActive ? "nav-link active" : "nav-link")}>
         Movies
       </NavLink>
+      <NavLink to="/watchlist" className={({ isActive }) => (isActive ? "nav-link active" : "nav-link")}>
+        Watchlist
+      </NavLink>
+      <NavLink to="/friends" className={({ isActive }) => (isActive ? "nav-link active" : "nav-link")}>
+        Friends
+      </NavLink>
     </nav>
   );
 }

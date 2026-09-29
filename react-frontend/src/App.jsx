@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import axios from "axios";
+import AdminView from "./pages/AdminView/AdminView.jsx";
 import AuthView from "./pages/AuthView/AuthView.jsx";
 import DashboardView from "./pages/DashboardView/DashboardView.jsx";
 import FriendsActivity from "./components/FriendsActivity/FriendsActivity.jsx";
@@ -8,11 +9,25 @@ import Home from "./pages/Home/Home.jsx";
 import MoviesView from "./pages/MoviesView/MoviesView.jsx";
 import NavBar from "./components/NavBar/NavBar.jsx";
 import WatchlistView from "./pages/WatchlistView/WatchlistView.jsx";
+import { API_BASE_URL } from "./services/apiConfig";
 import "./index.css";
 
 function ProtectedRoute({ token, children }) {
 	if (!token) {
 		return <Navigate to="/auth" replace />;
+	}
+	return children;
+}
+
+function AdminRoute({ token, role, email, children }) {
+	if (!token) {
+		return <Navigate to="/auth" replace />;
+	}
+	const currentRole = role || localStorage.getItem("role") || "";
+	const currentEmail = email || localStorage.getItem("email") || "";
+	const isAdmin = currentRole === "ADMIN" || currentEmail.toLowerCase() === "admin@moviezone.com";
+	if (!isAdmin) {
+		return <Navigate to="/dashboard" replace />;
 	}
 	return children;
 }
@@ -26,7 +41,8 @@ function AppContent() {
 	const [ratingInputs, setRatingInputs] = useState({});
 	const [authMode, setAuthMode] = useState("login");
 	const [name, setName] = useState("");
-	const [email, setEmail] = useState("");
+	const [email, setEmail] = useState(localStorage.getItem("email") || "");
+	const [role, setRole] = useState(localStorage.getItem("role") || "");
 	const [password, setPassword] = useState("");
 	const [token, setToken] = useState(localStorage.getItem("token") || "");
 	const [authMessage, setAuthMessage] = useState("");
@@ -35,7 +51,7 @@ function AppContent() {
 	const hasAttemptedUserIdAutofill = useRef(false);
 	const notificationTimerRef = useRef(null);
 	const recommendationRequestIdRef = useRef(0);
-	const apiBaseUrl = "http://localhost:8080";
+	const apiBaseUrl = API_BASE_URL;
 	const location = useLocation();
 	const navigate = useNavigate();
 	const isAuthPage = location.pathname === "/auth";
@@ -196,16 +212,21 @@ function AppContent() {
 
 			const response = await axios.post(`${apiBaseUrl}/auth/login`, { email, password });
 			const jwt = response.data?.token || "";
+			const loggedRole = response.data?.role || (email.toLowerCase() === "admin@moviezone.com" ? "ADMIN" : "USER");
 
 			if (!jwt) {
 				throw new Error("Token missing from login response");
 			}
 
 			localStorage.setItem("token", jwt);
+			localStorage.setItem("email", email);
+			localStorage.setItem("role", loggedRole);
 			setToken(jwt);
+			setEmail(email);
+			setRole(loggedRole);
 			await resolveUserIdByEmail(email);
 			setAuthMessage("Logged in successfully.");
-			navigate("/dashboard", { replace: true });
+			navigate(loggedRole === "ADMIN" ? "/admin" : "/dashboard", { replace: true });
 		} catch (error) {
 			setAuthMessage(getAuthErrorMessage(error));
 		}
@@ -214,6 +235,8 @@ function AppContent() {
 	const handleLogout = () => {
 		localStorage.removeItem("token");
 		localStorage.removeItem("userId");
+		localStorage.removeItem("email");
+		localStorage.removeItem("role");
 		const existingUserId = String(userId || "").trim();
 		if (existingUserId) {
 			localStorage.removeItem(`watchlist-cache-${existingUserId}`);
@@ -221,6 +244,8 @@ function AppContent() {
 		hasAttemptedUserIdAutofill.current = false;
 		setToken("");
 		setUserId("");
+		setEmail("");
+		setRole("");
 		setWatchlistVersion(0);
 		setPassword("");
 		setAuthMessage("Logged out successfully.");
@@ -271,7 +296,7 @@ function AppContent() {
 		try {
 			setLoadingML(true);
 
-			const response = await fetch(`http://localhost:8080/ml/${parsedUserId}`);
+			const response = await fetch(`${apiBaseUrl}/ml/${parsedUserId}`);
 			const data = await response.json();
 
 			if (!response.ok) {
@@ -508,8 +533,7 @@ function AppContent() {
 	return (
 		<div className={isAuthPage ? "auth-shell" : isDashboardPage ? "app-shell dashboard-shell" : isMoviesPage || isWatchlistPage || isFriendsPage ? "app-shell movies-shell" : "app-shell"}>
 			<div className="app-wrapper">
-				{!isAuthPage && <Home token={token} handleLogout={handleLogout} />}
-				{!isAuthPage && <NavBar token={token} />}
+				{!isAuthPage && <NavBar token={token} onLogout={handleLogout} email={email} role={role} />}
 
 				<Routes>
 					<Route
@@ -583,6 +607,14 @@ function AppContent() {
 							<ProtectedRoute token={token}>
 								<FriendsActivity userId={userId} />
 							</ProtectedRoute>
+						}
+					/>
+					<Route
+						path="/admin"
+						element={
+							<AdminRoute token={token} role={role} email={email}>
+								<AdminView />
+							</AdminRoute>
 						}
 					/>
 					<Route path="*" element={<Navigate to={token ? "/dashboard" : "/auth"} replace />} />

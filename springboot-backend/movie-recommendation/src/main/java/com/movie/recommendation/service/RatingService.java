@@ -77,10 +77,22 @@ public class RatingService {
                     });
         }
 
-        rating.setUser(user);
-        rating.setMovie(movie);
+        // Check for existing rating to update
+        Rating ratingToSave = ratingRepository.findByUser_UserIdAndMovie_MovieId(user.getUserId(), movie.getMovieId())
+                .orElse(rating);
 
-        return ratingRepository.save(rating);
+        ratingToSave.setUser(user);
+        ratingToSave.setMovie(movie);
+        ratingToSave.setScore(rating.getScore());
+        if (rating.getReviewText() != null) {
+            ratingToSave.setReviewText(rating.getReviewText());
+        }
+
+        return ratingRepository.save(ratingToSave);
+    }
+
+    public Rating getUserMovieRating(Long userId, Long movieId) {
+        return ratingRepository.findByUser_UserIdAndMovie_MovieId(userId, movieId).orElse(null);
     }
 
     // Get all ratings

@@ -2,7 +2,8 @@ import React, { useEffect, useState } from "react";
 import axios from "axios";
 import AiMoodRecommender from "../../components/AiMoodRecommender/AiMoodRecommender";
 import MovieDetailModal from "../../components/MovieDetailModal/MovieDetailModal";
-import { getFallbackPoster, fetchMovieMetadata } from "../../services/tmdbService";
+import { getFallbackPoster, fetchMovieMetadata, getVerifiedPosterUrl } from "../../services/tmdbService";
+import { API_BASE_URL } from "../../services/apiConfig";
 
 export default function DashboardView({ userId, onWatchlistAdded }) {
   const [recommendations, setRecommendations] = useState([]);
@@ -20,19 +21,19 @@ export default function DashboardView({ userId, onWatchlistAdded }) {
 
     // Fetch recommendations
     const p1 = axios
-      .get(`http://localhost:8080/ml/${normalizedUserId}`)
+      .get(`${API_BASE_URL}/ml/${normalizedUserId}`)
       .then((res) => (Array.isArray(res.data) ? res.data : []))
       .catch(() => []);
 
     // Fetch trending
     const p2 = axios
-      .get("http://localhost:8080/movies/trending")
+      .get(`${API_BASE_URL}/movies/trending`)
       .then((res) => (Array.isArray(res.data) ? res.data : []))
       .catch(() => []);
 
     // Fetch watch history
     const p3 = axios
-      .get(`http://localhost:8080/ratings/history/${normalizedUserId}`)
+      .get(`${API_BASE_URL}/ratings/history/${normalizedUserId}`)
       .then((res) => (Array.isArray(res.data) ? res.data : []))
       .catch(() => []);
 
@@ -55,24 +56,29 @@ export default function DashboardView({ userId, onWatchlistAdded }) {
 
   const renderMovieCard = (movie, matchBadge = null) => {
     const fallback = getFallbackPoster(movie.title, movie.genres || movie.genre, movie.movieId);
-    const genreStr = Array.isArray(movie.genres)
-      ? movie.genres.slice(0, 2).join(", ")
-      : typeof movie.genre === "string"
-      ? movie.genre.split("|").slice(0, 2).join(", ")
-      : "Featured";
+    const posterUrl = movie.posterUrl || getVerifiedPosterUrl(movie.title);
 
     return (
       <div key={movie.movieId} className="cinematic-poster-card" onClick={() => setSelectedMovie(movie)}>
-        <div className="card-media-box" style={{ background: fallback.gradient }}>
+        <div
+          className="card-media-box"
+          style={{
+            backgroundImage: posterUrl
+              ? `linear-gradient(to bottom, rgba(11,15,25,0.1), rgba(11,15,25,0.7)), url(${posterUrl})`
+              : fallback.gradient,
+          }}
+        >
           {matchBadge && <div className="card-match-badge">{matchBadge}</div>}
           <div className="card-hover-overlay">
             <span className="play-icon">▶</span>
             <span className="view-details-text">View Details</span>
           </div>
-          <div className="fallback-card-content">
-            <span className="card-genre-tag">{fallback.genreTag}</span>
-            <h4 className="card-fallback-title">{fallback.title}</h4>
-          </div>
+          {!posterUrl && (
+            <div className="fallback-card-content">
+              <span className="card-genre-tag">{fallback.genreTag}</span>
+              <h4 className="card-fallback-title">{fallback.title}</h4>
+            </div>
+          )}
         </div>
 
         <div className="card-info">
@@ -102,7 +108,7 @@ export default function DashboardView({ userId, onWatchlistAdded }) {
         >
           <div className="hero-content">
             <div className="hero-badge">
-              <span className="badge-sparkle">🔥</span> Top AI Hybrid Recommendation
+              <span className="badge-sparkle">🔥</span> Today's Top Pick
             </div>
             <h1 className="hero-title">{heroMovie.title}</h1>
             <div className="hero-meta-line">
@@ -116,7 +122,7 @@ export default function DashboardView({ userId, onWatchlistAdded }) {
             </div>
             <p className="hero-overview">
               {heroMeta.overview ||
-                "An outstanding cinematic title tailored specially for your viewing preferences based on user-user collaborative filtering and content metadata."}
+                "An outstanding movie pick handselected for you based on your watching preferences and top rated films."}
             </p>
             <div className="hero-btn-group">
               <button className="primary-glow-btn" onClick={() => setSelectedMovie(heroMovie)}>
@@ -133,17 +139,15 @@ export default function DashboardView({ userId, onWatchlistAdded }) {
         </section>
       )}
 
-      {/* AI Mood Recommender Module */}
+      {/* Mood Matcher Module */}
       <section className="dashboard-section">
         <AiMoodRecommender onSelectMovie={(m) => setSelectedMovie(m)} />
       </section>
 
-      {/* Recommended For You Carousel / Grid */}
+      {/* Recommended For You Grid */}
       <section className="dashboard-section">
         <div className="section-header">
-          <h2>
-            🎯 Recommended For You <span className="section-subtitle">(AI Hybrid Engine)</span>
-          </h2>
+          <h2>🎯 Top Picks For You</h2>
         </div>
 
         {recommendations.length > 0 ? (
@@ -154,7 +158,7 @@ export default function DashboardView({ userId, onWatchlistAdded }) {
           </div>
         ) : (
           <div className="empty-state-box">
-            <p>No recommendations loaded yet. Rate a few movies or use AI Vibe Match to get started!</p>
+            <p>No personalized picks yet. Rate a few movies or pick a mood above to discover great films!</p>
           </div>
         )}
       </section>

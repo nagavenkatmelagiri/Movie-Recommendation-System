@@ -27,17 +27,16 @@ public class RecommendationController {
     @GetMapping("/{userId}")
     public List<Map<String, Object>> getRecommendations(@PathVariable Long userId) {
         List<Map<String, Object>> recommended = mlService.getRecommendations(userId);
-
-        if (recommended.isEmpty()) {
-            return recommended;
-        }
-
-        Collections.shuffle(recommended);
-        return recommended.subList(0, 1);
+        return recommended;
     }
 
     @GetMapping("/search")
     public List<Map<String, Object>> searchMovies(@RequestParam String query) {
         return mlService.searchMovies(query);
+    }
+
+    @org.springframework.web.bind.annotation.PostMapping("/ai-recommend")
+    public List<Map<String, Object>> aiRecommend(@org.springframework.web.bind.annotation.RequestBody Map<String, Object> body) {
+        return mlService.recommendByPrompt(body);
     }
 }

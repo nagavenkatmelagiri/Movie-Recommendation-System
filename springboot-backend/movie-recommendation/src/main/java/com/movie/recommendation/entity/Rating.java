@@ -12,6 +12,9 @@ public class Rating {
 
     private int score;
 
+    @Column(length = 2000)
+    private String reviewText;
+
     @ManyToOne
     @JoinColumn(name = "movie_id")
     private Movie movie;
@@ -36,6 +39,14 @@ public class Rating {
 
     public void setScore(int score) {
         this.score = score;
+    }
+
+    public String getReviewText() {
+        return reviewText;
+    }
+
+    public void setReviewText(String reviewText) {
+        this.reviewText = reviewText;
     }
 
     public Movie getMovie() {

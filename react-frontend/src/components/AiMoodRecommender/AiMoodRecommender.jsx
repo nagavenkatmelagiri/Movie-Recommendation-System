@@ -1,5 +1,7 @@
 import React, { useState } from "react";
 import axios from "axios";
+import { getVerifiedPosterUrl, getFallbackPoster } from "../../services/tmdbService";
+import { API_BASE_URL } from "../../services/apiConfig";
 
 const MOOD_PRESETS = [
   { id: "scifi", label: "🌌 Mind-Bending Sci-Fi", prompt: "mind-bending sci-fi thriller with plot twists" },
@@ -21,8 +23,8 @@ export default function AiMoodRecommender({ onSelectMovie, onAiResults }) {
 
     setIsSearching(true);
     try {
-      // Attempt backend AI recommendation proxy endpoint
-      const response = await axios.post("http://localhost:8080/ml/ai-recommend", {
+      // Backend recommendation proxy endpoint
+      const response = await axios.post(`${API_BASE_URL}/ml/ai-recommend`, {
         prompt: query,
         top_n: 8,
       });
@@ -31,12 +33,12 @@ export default function AiMoodRecommender({ onSelectMovie, onAiResults }) {
         setAiMatches(response.data);
         if (onAiResults) onAiResults(response.data);
       } else {
-        throw new Error("No backend AI matches");
+        throw new Error("No backend matches");
       }
     } catch (err) {
       // Fallback local semantic filter simulation
       try {
-        const fallbackRes = await axios.get(`http://localhost:8080/movies`);
+        const fallbackRes = await axios.get(`${API_BASE_URL}/movies`);
         const allMovies = Array.isArray(fallbackRes.data) ? fallbackRes.data : [];
         const terms = query.toLowerCase().split(/\s+/);
 
@@ -51,7 +53,7 @@ export default function AiMoodRecommender({ onSelectMovie, onAiResults }) {
             return {
               ...movie,
               matchScore: baseMatch,
-              rationale: `Matches vibe: "${query.slice(0, 30)}..."`,
+              rationale: `Matches your vibe: "${query.slice(0, 25)}..."`,
             };
           })
           .sort((a, b) => b.matchScore - a.matchScore)
@@ -77,11 +79,11 @@ export default function AiMoodRecommender({ onSelectMovie, onAiResults }) {
     <div className="ai-recommender-card">
       <div className="ai-header">
         <div className="ai-badge">
-          <span className="sparkle-icon">✨</span> AI Vibe & Mood Recommender
+          <span className="sparkle-icon">✨</span> Smart Mood Matcher
         </div>
         <h2>What kind of movie experience are you looking for today?</h2>
         <p className="ai-subtitle">
-          Describe your vibe, mood, or context in natural language, and our hybrid ML model will find matching films.
+          Tell us what kind of story or vibe you're in the mood for, and we'll pick the perfect movies for you.
         </p>
       </div>
 
@@ -109,29 +111,54 @@ export default function AiMoodRecommender({ onSelectMovie, onAiResults }) {
           onKeyDown={(e) => e.key === "Enter" && handleAiSearch()}
         />
         <button className="primary-glow-btn ai-search-btn" onClick={() => handleAiSearch()} disabled={isSearching}>
-          {isSearching ? "Analyzing Vibe..." : "✨ AI Recommend"}
+          {isSearching ? "Finding Movies..." : "✨ Find Movies"}
         </button>
       </div>
 
-      {/* AI Recommendation Results Grid */}
+      {/* Recommendation Results Grid */}
       {aiMatches.length > 0 && (
         <div className="ai-results-section">
           <h3>
-            ✨ Top AI Matched Recommendations <span className="results-count">({aiMatches.length} films)</span>
+            ✨ Recommended For Your Mood <span className="results-count">({aiMatches.length} movies)</span>
           </h3>
           <div className="ai-results-grid">
-            {aiMatches.map((movie) => (
-              <div
-                key={movie.movieId}
-                className="ai-movie-card glass-card"
-                onClick={() => onSelectMovie && onSelectMovie(movie)}
-              >
-                <div className="ai-match-badge">{movie.matchScore || 92}% Match</div>
-                <h4 className="ai-card-title">{movie.title}</h4>
-                <p className="ai-card-genre">{movie.genre || (Array.isArray(movie.genres) ? movie.genres.join(", ") : "Cinema")}</p>
-                <div className="ai-rationale-pill">💡 {movie.rationale || "Recommended for your mood"}</div>
-              </div>
-            ))}
+            {aiMatches.map((movie) => {
+              const posterUrl = getVerifiedPosterUrl(movie.title);
+              const fallback = getFallbackPoster(movie.title, movie.genres || movie.genre, movie.movieId);
+
+              return (
+                <div
+                  key={movie.movieId}
+                  className="ai-movie-card glass-card"
+                  onClick={() => onSelectMovie && onSelectMovie(movie)}
+                >
+                  <div
+                    className="ai-card-media"
+                    style={{
+                      backgroundImage: posterUrl
+                        ? `linear-gradient(to bottom, rgba(11, 15, 25, 0.2), rgba(11, 15, 25, 0.95)), url(${posterUrl})`
+                        : fallback.gradient,
+                    }}
+                  >
+                    <div className="ai-match-badge">{movie.matchScore || 92}% Match</div>
+                    {!posterUrl && (
+                      <div className="ai-fallback-content">
+                        <span className="fallback-tag">{fallback.genreTag}</span>
+                        <span className="fallback-name">{fallback.title}</span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="ai-card-details">
+                    <h4 className="ai-card-title">{movie.title}</h4>
+                    <p className="ai-card-genre">
+                      {Array.isArray(movie.genres) ? movie.genres.join(" • ") : movie.genre || "Cinema"}
+                    </p>
+                    <div className="ai-rationale-pill">💡 {movie.rationale || "Matches your movie vibe"}</div>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
       )}

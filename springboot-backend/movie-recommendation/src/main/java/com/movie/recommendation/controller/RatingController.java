@@ -40,7 +40,12 @@ public class RatingController {
         return ratingService.getWatchHistory(userId);
     }
     @GetMapping("/friends/{userId}")
-public List<Rating> getFriendsRatings(@PathVariable Long userId) {
-    return ratingService.getFriendsRatings(userId);
-}
+    public List<Rating> getFriendsRatings(@PathVariable Long userId) {
+        return ratingService.getFriendsRatings(userId);
+    }
+
+    @GetMapping("/user/{userId}/movie/{movieId}")
+    public Rating getUserMovieRating(@PathVariable Long userId, @PathVariable Long movieId) {
+        return ratingService.getUserMovieRating(userId, movieId);
+    }
 }

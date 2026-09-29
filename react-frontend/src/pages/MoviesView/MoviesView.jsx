@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from "react";
 import axios from "axios";
 import MovieDetailModal from "../../components/MovieDetailModal/MovieDetailModal";
-import { getFallbackPoster } from "../../services/tmdbService";
+import { getFallbackPoster, getVerifiedPosterUrl } from "../../services/tmdbService";
+import { API_BASE_URL } from "../../services/apiConfig";
 
 const ALL_GENRES = [
   "All",
@@ -42,7 +43,7 @@ export default function MoviesView({
   useEffect(() => {
     setLoading(true);
     axios
-      .get("http://localhost:8080/movies")
+      .get(`${API_BASE_URL}/movies`)
       .then((res) => {
         setMovies(Array.isArray(res.data) ? res.data : []);
         setLoading(false);
@@ -104,7 +105,7 @@ export default function MoviesView({
       <div className="catalog-header-panel">
         <div className="catalog-title-box">
           <h2>🎬 Browse Full Movie Catalog</h2>
-          <p>Explore thousands of films with multi-criteria filters, ratings, and instant AI search.</p>
+          <p>Browse films by title, genre, rating, or release year.</p>
         </div>
 
         {/* Main Search Bar */}
@@ -193,21 +194,32 @@ export default function MoviesView({
         <div className="movie-grid-container">
           {filteredMovies.map((movie) => {
             const fallback = getFallbackPoster(movie.title, movie.genres || movie.genre, movie.movieId);
+            const posterUrl = movie.posterUrl || getVerifiedPosterUrl(movie.title);
+
             return (
               <div
                 key={movie.movieId}
                 className="cinematic-poster-card"
                 onClick={() => setSelectedMovie(movie)}
               >
-                <div className="card-media-box" style={{ background: fallback.gradient }}>
+                <div
+                  className="card-media-box"
+                  style={{
+                    backgroundImage: posterUrl
+                      ? `linear-gradient(to bottom, rgba(11,15,25,0.1), rgba(11,15,25,0.7)), url(${posterUrl})`
+                      : fallback.gradient,
+                  }}
+                >
                   <div className="card-hover-overlay">
                     <span className="play-icon">▶</span>
                     <span className="view-details-text">View Details</span>
                   </div>
-                  <div className="fallback-card-content">
-                    <span className="card-genre-tag">{fallback.genreTag}</span>
-                    <h4 className="card-fallback-title">{fallback.title}</h4>
-                  </div>
+                  {!posterUrl && (
+                    <div className="fallback-card-content">
+                      <span className="card-genre-tag">{fallback.genreTag}</span>
+                      <h4 className="card-fallback-title">{fallback.title}</h4>
+                    </div>
+                  )}
                 </div>
 
                 <div className="card-info">

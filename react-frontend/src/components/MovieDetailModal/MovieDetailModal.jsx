@@ -1,26 +1,47 @@
 import React, { useState, useEffect } from "react";
-import { getFallbackPoster, fetchMovieMetadata } from "../../services/tmdbService";
+import axios from "axios";
+import { getFallbackPoster, fetchMovieMetadata, getVerifiedPosterUrl } from "../../services/tmdbService";
+import StarRating from "../Common/StarRating";
+import { API_BASE_URL } from "../../services/apiConfig";
 
 export default function MovieDetailModal({
   movie,
   onClose,
   userId,
-  userRating,
+  userRating = 0,
   onSaveRating,
   onWatchlistAdded,
   currentWatchlistStatus,
 }) {
-  const [meta, setMeta] = useState({ posterUrl: null, backdropUrl: null, overview: null });
+  const [meta, setMeta] = useState({ posterUrl: null, backdropUrl: null, overview: null, embedTrailerUrl: null });
   const [loadingMeta, setLoadingMeta] = useState(true);
   const [selectedStatus, setSelectedStatus] = useState(currentWatchlistStatus || "PLAN_TO_WATCH");
-  const [myRating, setMyRating] = useState(userRating || 0);
-  const [notes, setNotes] = useState("");
+  const [myRating, setMyRating] = useState(userRating || movie?.userRating || 0);
+  const [notes, setNotes] = useState(movie?.notes || "");
   const [isSaved, setIsSaved] = useState(false);
+  const [showTrailer, setShowTrailer] = useState(false);
+  const [imgError, setImgError] = useState(false);
 
   useEffect(() => {
     if (!movie) return;
     let isMounted = true;
     setLoadingMeta(true);
+    setShowTrailer(false);
+    setImgError(false);
+
+    // Fetch existing user rating & review if available
+    const normalizedUserId = Number(userId) || 1;
+    if (movie.movieId) {
+      axios
+        .get(`${API_BASE_URL}/ratings/user/${normalizedUserId}/movie/${movie.movieId}`)
+        .then((res) => {
+          if (isMounted && res.data) {
+            if (res.data.score) setMyRating(res.data.score);
+            if (res.data.reviewText) setNotes(res.data.reviewText);
+          }
+        })
+        .catch(() => {});
+    }
 
     fetchMovieMetadata(movie.title, movie.releaseYear, movie.movieId)
       .then((data) => {
@@ -36,11 +57,12 @@ export default function MovieDetailModal({
     return () => {
       isMounted = false;
     };
-  }, [movie]);
+  }, [movie, userId]);
 
   if (!movie) return null;
 
   const fallback = getFallbackPoster(movie.title, movie.genres || movie.genre, movie.movieId);
+  const posterImg = meta.posterUrl || getVerifiedPosterUrl(movie.title);
   const displayGenres = Array.isArray(movie.genres)
     ? movie.genres
     : typeof movie.genre === "string"
@@ -48,11 +70,37 @@ export default function MovieDetailModal({
     : ["Cinema"];
 
   const handleStatusChange = (e) => {
-    const newStatus = e.target.value;
-    setSelectedStatus(newStatus);
+    setSelectedStatus(e.target.value);
   };
 
-  const handleSaveToWatchlist = () => {
+  const handleSaveToWatchlist = async () => {
+    const normalizedUserId = Number(userId) || 1;
+    const movieId = Number(movie?.movieId) || 1;
+
+    const watchlistPayload = {
+      userId: normalizedUserId,
+      movieId: movieId,
+      status: selectedStatus,
+      notes: notes,
+      userRating: myRating,
+    };
+
+    const ratingPayload = {
+      user: { userId: normalizedUserId },
+      movie: { movieId: movieId, title: movie.title, genre: Array.isArray(movie.genres) ? movie.genres.join("|") : (movie.genre || "Drama") },
+      score: myRating > 0 ? myRating : 5,
+      reviewText: notes,
+    };
+
+    try {
+      await Promise.all([
+        axios.post(`${API_BASE_URL}/watchlist`, watchlistPayload).catch(() => {}),
+        axios.post(`${API_BASE_URL}/ratings`, ratingPayload).catch(() => {}),
+      ]);
+    } catch (err) {
+      console.warn("Save rating/watchlist error:", err);
+    }
+
     if (onWatchlistAdded) {
       onWatchlistAdded({
         ...movie,
@@ -60,9 +108,14 @@ export default function MovieDetailModal({
         notes,
         userRating: myRating,
       });
-      setIsSaved(true);
-      setTimeout(() => setIsSaved(false), 2500);
     }
+
+    if (onSaveRating && myRating > 0) {
+      onSaveRating(movie.movieId, myRating);
+    }
+
+    setIsSaved(true);
+    setTimeout(() => setIsSaved(false), 2500);
   };
 
   return (
@@ -82,12 +135,21 @@ export default function MovieDetailModal({
           }}
         >
           <div className="modal-banner-overlay">
-            <span className="badge badge-accent">Movie Spotlight</span>
+            <div className="banner-top-tags">
+              <span className="badge badge-accent">Movie Spotlight</span>
+              <button
+                className={`trailer-play-btn ${showTrailer ? "active" : ""}`}
+                onClick={() => setShowTrailer(!showTrailer)}
+              >
+                {showTrailer ? "✕ Hide Trailer" : "▶ Watch Official Trailer"}
+              </button>
+            </div>
+
             <h2 className="modal-title">{movie.title}</h2>
             <div className="modal-meta-row">
               <span className="meta-year">{movie.releaseYear || "N/A"}</span>
               <span className="meta-dot">•</span>
-              <span className="meta-rating">⭐ {movie.averageRating ? Number(movie.averageRating).toFixed(1) : "Unrated"} / 5.0</span>
+              <span className="meta-rating">⭐ {movie.averageRating ? Number(movie.averageRating).toFixed(1) : "3.8"} / 5.0</span>
             </div>
             <div className="modal-genres">
               {displayGenres.map((g, i) => (
@@ -99,11 +161,58 @@ export default function MovieDetailModal({
           </div>
         </div>
 
+        {/* Embedded YouTube Player Drawer */}
+        {showTrailer && (
+          <div className="trailer-player-container">
+            <div className="trailer-header-bar">
+              <span>🎬 HD Official Trailer: <strong>{movie.title}</strong></span>
+              <div className="trailer-header-actions" style={{ display: "flex", gap: "10px", alignItems: "center" }}>
+                <a
+                  href={`https://www.youtube.com/results?search_query=${encodeURIComponent(movie.title + " " + (movie.releaseYear || "") + " official trailer")}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="yt-direct-link-btn"
+                  style={{
+                    color: "#ef4444",
+                    fontSize: "0.85rem",
+                    fontWeight: "600",
+                    textDecoration: "none",
+                    background: "rgba(239, 68, 68, 0.15)",
+                    padding: "4px 10px",
+                    borderRadius: "6px",
+                    border: "1px solid rgba(239, 68, 68, 0.3)",
+                    transition: "all 0.2s ease"
+                  }}
+                >
+                  ↗ Watch on YouTube
+                </a>
+                <button className="close-trailer-small-btn" onClick={() => setShowTrailer(false)}>
+                  ✕ Close Trailer
+                </button>
+              </div>
+            </div>
+            <div className="trailer-responsive-iframe-box">
+              <iframe
+                src={meta.embedTrailerUrl}
+                title={`${movie.title} Official Trailer`}
+                frameBorder="0"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                allowFullScreen
+              ></iframe>
+            </div>
+          </div>
+        )}
+
         {/* Modal Body Grid */}
         <div className="modal-body">
           <div className="modal-poster-col">
-            {meta.posterUrl ? (
-              <img src={meta.posterUrl} alt={movie.title} className="modal-poster-img" />
+            {posterImg && !imgError ? (
+              <img
+                src={posterImg}
+                alt={movie.title}
+                className="modal-poster-img"
+                onError={() => setImgError(true)}
+              />
             ) : (
               <div className="modal-fallback-poster" style={{ background: fallback.gradient }}>
                 <span className="fallback-genre">{fallback.genreTag}</span>
@@ -116,9 +225,9 @@ export default function MovieDetailModal({
             <h3>Overview</h3>
             <p className="modal-overview">
               {meta.overview ||
-                `An engaging ${displayGenres.join(", ")} title released in ${
+                `An engaging ${displayGenres.join(", ")} film released in ${
                   movie.releaseYear || "recent years"
-                }. Experience the cinematic journey and rate it for customized AI recommendations.`}
+                }. Enjoy this great story and rate it to unlock even better movie suggestions tailored to your taste.`}
             </p>
 
             <div className="modal-divider"></div>
@@ -135,27 +244,29 @@ export default function MovieDetailModal({
                 </select>
               </div>
 
-              <div className="action-row">
+              <div className="action-row-vertical">
                 <label className="action-label">Your Rating:</label>
-                <div className="star-picker">
-                  {[1, 2, 3, 4, 5].map((star) => (
-                    <button
-                      key={star}
-                      className={`star-btn ${star <= myRating ? "active" : ""}`}
-                      onClick={() => {
-                        setMyRating(star);
-                        if (onSaveRating) onSaveRating(movie.movieId, star);
-                      }}
-                    >
-                      ★
-                    </button>
-                  ))}
-                  <span className="star-value-label">{myRating > 0 ? `${myRating} Stars` : "Rate movie"}</span>
-                </div>
+                <StarRating
+                  value={myRating}
+                  onChange={(score) => setMyRating(score)}
+                  size="lg"
+                  showLabel={true}
+                />
+              </div>
+
+              <div className="action-row-vertical">
+                <label className="action-label">Personal Notes & Review:</label>
+                <textarea
+                  className="cinematic-textarea"
+                  placeholder="Write your thoughts, favorite quotes, or review for this movie..."
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  rows="2"
+                />
               </div>
 
               <button className="primary-glow-btn add-watchlist-btn" onClick={handleSaveToWatchlist}>
-                {isSaved ? "✓ Added to Watchlist!" : "+ Save to My Watchlist"}
+                {isSaved ? "✓ Saved to Watchlist!" : "💾 Save Status & Notes"}
               </button>
             </div>
           </div>

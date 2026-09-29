@@ -1,9 +1,13 @@
 import React from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 
-export default function NavBar({ token, onLogout, email }) {
+export default function NavBar({ token, onLogout, email, role }) {
   const navigate = useNavigate();
   if (!token) return null;
+
+  const currentRole = role || localStorage.getItem("role") || "";
+  const currentEmail = email || localStorage.getItem("email") || "";
+  const isAdmin = currentRole === "ADMIN" || currentEmail.toLowerCase() === "admin@moviezone.com";
 
   return (
     <header className="cinematic-navbar">
@@ -30,6 +34,11 @@ export default function NavBar({ token, onLogout, email }) {
           <NavLink to="/friends" className={({ isActive }) => (isActive ? "nav-item active" : "nav-item")}>
             <span className="nav-icon">👥</span> Friends
           </NavLink>
+          {isAdmin && (
+            <NavLink to="/admin" className={({ isActive }) => (isActive ? "nav-item active" : "nav-item")}>
+              <span className="nav-icon">🛡️</span> Admin Portal
+            </NavLink>
+          )}
         </nav>
 
         {/* User Actions */}

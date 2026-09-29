@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from "react";
 import axios from "axios";
 import MovieDetailModal from "../../components/MovieDetailModal/MovieDetailModal";
-import { getFallbackPoster } from "../../services/tmdbService";
+import { getFallbackPoster, getVerifiedPosterUrl } from "../../services/tmdbService";
+import { API_BASE_URL } from "../../services/apiConfig";
 
 const STATUS_TABS = [
   { id: "ALL", label: "📋 All Watchlist", icon: "📑" },
@@ -28,7 +29,7 @@ export default function WatchlistView({
   const fetchWatchlist = () => {
     setLoading(true);
     axios
-      .get(`http://localhost:8080/watchlist/${normalizedUserId}`)
+      .get(`${API_BASE_URL}/watchlist/${normalizedUserId}`)
       .then((res) => {
         const rawList = Array.isArray(res.data) ? res.data : [];
         setMovies(rawList);
@@ -56,7 +57,7 @@ export default function WatchlistView({
     if (!movieId) return;
 
     try {
-      await axios.delete(`http://localhost:8080/watchlist/${normalizedUserId}/${movieId}`);
+      await axios.delete(`${API_BASE_URL}/watchlist/${normalizedUserId}/${movieId}`);
     } catch (e) {
       // Continue
     }
@@ -85,8 +86,7 @@ export default function WatchlistView({
       {/* Header & Stats Banner */}
       <div className="watchlist-header-panel">
         <div className="watchlist-title-box">
-          <h2>🔖 My Personalized Watchlist</h2>
-          <p>Track what you want to watch, organize by status, rate completed films, and write personal notes.</p>
+          <h2>🔖 My Watchlist</h2>
         </div>
 
         {/* Stats Row */}
@@ -136,6 +136,7 @@ export default function WatchlistView({
         <div className="watchlist-movie-grid">
           {filteredList.map((movie) => {
             const fallback = getFallbackPoster(movie.title, movie.genres || movie.genre, movie.movieId);
+            const posterUrl = movie.posterUrl || getVerifiedPosterUrl(movie.title);
             const statusLabel =
               movie.status === "WATCHING"
                 ? "🍿 Watching"
@@ -147,12 +148,21 @@ export default function WatchlistView({
 
             return (
               <div key={movie.movieId} className="watchlist-card glass-card">
-                <div className="card-media-box" style={{ background: fallback.gradient }}>
+                <div
+                  className="card-media-box"
+                  style={{
+                    backgroundImage: posterUrl
+                      ? `linear-gradient(to bottom, rgba(11,15,25,0.1), rgba(11,15,25,0.7)), url(${posterUrl})`
+                      : fallback.gradient,
+                  }}
+                >
                   <div className="status-badge-overlay">{statusLabel}</div>
-                  <div className="fallback-card-content">
-                    <span className="card-genre-tag">{fallback.genreTag}</span>
-                    <h4 className="card-fallback-title">{fallback.title}</h4>
-                  </div>
+                  {!posterUrl && (
+                    <div className="fallback-card-content">
+                      <span className="card-genre-tag">{fallback.genreTag}</span>
+                      <h4 className="card-fallback-title">{fallback.title}</h4>
+                    </div>
+                  )}
                 </div>
 
                 <div className="watchlist-card-body">
@@ -180,7 +190,7 @@ export default function WatchlistView({
         </div>
       ) : (
         <div className="empty-state-box">
-          <p>No movies in this list yet. Browse the catalog or use AI Vibe Match to add films!</p>
+          <p>No movies in this list yet. Explore the catalog or search for movies to add!</p>
         </div>
       )}
 

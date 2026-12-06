@@ -1,3 +1,254 @@
-from django.test import TestCase
+from unittest.mock import patch
 
-# Create your tests here.
+from django.contrib.auth import get_user_model
+from django.core.cache import cache
+from django.core.exceptions import ValidationError
+from django.db import IntegrityError, transaction
+from django.test import TestCase
+from rest_framework.test import APIClient
+
+from apps.movies.models import Movie
+from apps.ratings.models import Rating
+from apps.social.models import Follow
+from apps.watchlist.models import Watchlist, WatchlistStatus
+from apps.watchlist.serializers import WatchlistUpsertSerializer
+
+User = get_user_model()
+
+
+class WatchlistModelTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(email='w1@example.com', name='Watcher', password='pw')
+        self.movie1 = Movie.objects.create(title='The Matrix', genre='Sci-Fi', release_year=1999)
+        self.movie2 = Movie.objects.create(title='The Dark Knight', genre='Action', release_year=2008)
+
+    def test_watchlist_creation_and_default_status(self):
+        entry = Watchlist.objects.create(user=self.user, movie=self.movie1)
+        self.assertEqual(entry.status, WatchlistStatus.PLAN_TO_WATCH)
+        self.assertIsNotNone(entry.added_at)
+        self.assertIsNotNone(entry.updated_at)
+        self.assertEqual(self.user.watchlists.count(), 1)
+        self.assertEqual(self.movie1.watchlisted_by.count(), 1)
+
+    def test_watchlist_status_validation(self):
+        for status_val in WatchlistStatus.values:
+            entry = Watchlist(user=self.user, movie=self.movie1, status=status_val)
+            entry.full_clean()
+
+        invalid_entry = Watchlist(user=self.user, movie=self.movie2, status='INVALID_STATUS')
+        with self.assertRaises(ValidationError):
+            invalid_entry.full_clean()
+
+    def test_watchlist_status_database_constraint(self):
+        with transaction.atomic():
+            with self.assertRaises(IntegrityError):
+                Watchlist.objects.create(user=self.user, movie=self.movie2, status='INVALID_STATUS')
+
+    def test_duplicate_watchlist_prevention(self):
+        Watchlist.objects.create(user=self.user, movie=self.movie1, status=WatchlistStatus.WATCHING)
+        with transaction.atomic():
+            with self.assertRaises(IntegrityError):
+                Watchlist.objects.create(user=self.user, movie=self.movie1, status=WatchlistStatus.COMPLETED)
+
+    def test_user_deletion_cascades_watchlist(self):
+        Watchlist.objects.create(user=self.user, movie=self.movie1)
+        self.user.delete()
+        self.assertEqual(Watchlist.objects.count(), 0)
+
+    def test_movie_deletion_cascades_watchlist(self):
+        Watchlist.objects.create(user=self.user, movie=self.movie1)
+        self.movie1.delete()
+        self.assertEqual(Watchlist.objects.count(), 0)
+
+
+class WatchlistAPITests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.client = APIClient()
+        self.user1 = User.objects.create_user(email='wa1@example.com', password='StrongPass!2026', name='WA 1')
+        self.user2 = User.objects.create_user(email='wa2@example.com', password='StrongPass!2026', name='WA 2')
+        self.movie1 = Movie.objects.create(title='Arrival', genre='Sci-Fi', release_year=2016)
+        self.movie2 = Movie.objects.create(title='Dune', genre='Sci-Fi', release_year=2021)
+
+    def _auth_as(self, email):
+        resp = self.client.post('/auth/login', {'email': email, 'password': 'StrongPass!2026'}, format='json')
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {resp.data['token']}")
+
+    def test_watchlist_crud_statuses_fallbacks_and_upsert(self):
+        # Unauthenticated rejected
+        self.assertEqual(self.client.post('/watchlist', {'movieId': self.movie1.movie_id}, format='json').status_code, 401)
+        self.assertEqual(self.client.get(f'/watchlist/{self.user1.user_id}').status_code, 401)
+
+        self._auth_as('wa1@example.com')
+
+        # Add with default status and unrated fallback values
+        r1 = self.client.post('/watchlist', {
+            'userId': self.user2.user_id,  # ignored; owner is request.user
+            'movieId': self.movie1.movie_id,
+            'userRating': 0,
+        }, format='json')
+        self.assertEqual(r1.status_code, 200)
+        self.assertEqual(r1.data['userId'], self.user1.user_id)
+        self.assertEqual(r1.data['status'], 'PLAN_TO_WATCH')
+        self.assertEqual(r1.data['notes'], '')
+        self.assertEqual(r1.data['userRating'], 0)
+        self.assertEqual(r1.data['averageRating'], 3.8)
+
+        # Test all 4 valid statuses via PUT/POST upsert (including trim + uppercase)
+        for raw_status, expected in [
+            (' watching ', 'WATCHING'),
+            ('COMPLETED', 'COMPLETED'),
+            ('favorite', 'FAVORITE'),
+            ('PLAN_TO_WATCH', 'PLAN_TO_WATCH'),
+        ]:
+            upd = self.client.put('/watchlist', {
+                'movieId': self.movie1.movie_id,
+                'status': raw_status,
+                'notes': '  Great film  ',
+                'userRating': 5,
+            }, format='json')
+            self.assertEqual(upd.status_code, 200)
+            self.assertEqual(upd.data['status'], expected)
+            self.assertEqual(upd.data['notes'], 'Great film')
+            self.assertEqual(upd.data['userRating'], 5)
+        self.assertEqual(Watchlist.objects.filter(user=self.user1, movie=self.movie1).count(), 1)
+
+        # Invalid status & nonexistent movie rejected
+        self.assertEqual(self.client.post('/watchlist', {'movieId': self.movie1.movie_id, 'status': 'DROPPED'}, format='json').status_code, 400)
+        self.assertEqual(self.client.post('/watchlist', {'movieId': 999999, 'status': 'WATCHING'}, format='json').status_code, 404)
+
+        # Real rating updates WatchlistDto.averageRating
+        Rating.objects.create(user=self.user1, movie=self.movie1, score=5)
+        lst = self.client.get(f'/watchlist/{self.user1.user_id}')
+        self.assertEqual(lst.status_code, 200)
+        self.assertEqual(len(lst.data), 1)
+        self.assertEqual(lst.data[0]['averageRating'], 5.0)
+
+        # Filter by status
+        by_status = self.client.get(f'/watchlist/{self.user1.user_id}/status/plan_to_watch')
+        self.assertEqual(by_status.status_code, 200)
+        self.assertEqual(len(by_status.data), 1)
+        self.assertEqual(self.client.get(f'/watchlist/{self.user1.user_id}/status/INVALID').status_code, 400)
+
+        # Quick-add & delete
+        quick = self.client.post(f'/watchlist/{self.user1.user_id}/{self.movie2.movie_id}')
+        self.assertEqual(quick.status_code, 200)
+        self.assertEqual(quick.data['status'], 'PLAN_TO_WATCH')
+
+        deleted = self.client.delete(f'/watchlist/{self.user1.user_id}/{self.movie2.movie_id}')
+        self.assertEqual(deleted.status_code, 204)
+        self.assertEqual(self.client.delete(f'/watchlist/{self.user1.user_id}/{self.movie2.movie_id}').status_code, 404)
+
+    def test_watchlist_cross_user_isolation(self):
+        Watchlist.objects.create(user=self.user2, movie=self.movie1, status=WatchlistStatus.FAVORITE)
+        self._auth_as('wa1@example.com')
+
+        # User 1 cannot quick-add, delete, or read unrelated User 2's watchlist
+        self.assertEqual(self.client.post(f'/watchlist/{self.user2.user_id}/{self.movie2.movie_id}').status_code, 403)
+        self.assertEqual(self.client.delete(f'/watchlist/{self.user2.user_id}/{self.movie1.movie_id}').status_code, 403)
+        self.assertEqual(self.client.get(f'/watchlist/{self.user2.user_id}').status_code, 403)
+
+        # Follower can read friend's watchlist (FriendsActivity compatibility), still cannot modify/delete
+        Follow.objects.create(follower=self.user1, following=self.user2)
+        self.assertEqual(self.client.get(f'/watchlist/{self.user2.user_id}').status_code, 200)
+        self.assertEqual(self.client.delete(f'/watchlist/{self.user2.user_id}/{self.movie1.movie_id}').status_code, 403)
+
+    def test_quick_add_preserves_existing_entry(self):
+        Watchlist.objects.create(
+            user=self.user1,
+            movie=self.movie1,
+            status=WatchlistStatus.COMPLETED,
+            notes='Loved the ending',
+            user_rating=5,
+        )
+        self._auth_as('wa1@example.com')
+
+        resp = self.client.post(f'/watchlist/{self.user1.user_id}/{self.movie1.movie_id}')
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.data['status'], WatchlistStatus.COMPLETED)
+        self.assertEqual(resp.data['notes'], 'Loved the ending')
+        self.assertEqual(resp.data['userRating'], 5)
+        self.assertEqual(Watchlist.objects.filter(user=self.user1, movie=self.movie1).count(), 1)
+
+    def test_quick_add_narrows_integrity_error_recovery(self):
+        self._auth_as('wa1@example.com')
+        existing = Watchlist.objects.create(user=self.user1, movie=self.movie1, status=WatchlistStatus.WATCHING)
+
+        class FakeUniqueViolation(Exception):
+            pgcode = '23505'
+            diag = type('Diag', (), {'constraint_name': 'unique_user_movie_watchlist'})()
+
+        err_unique = IntegrityError('duplicate watchlist')
+        err_unique.__cause__ = FakeUniqueViolation()
+        with patch('apps.watchlist.views.Watchlist.objects.get_or_create', side_effect=err_unique):
+            resp = self.client.post(f'/watchlist/{self.user1.user_id}/{self.movie1.movie_id}')
+            self.assertEqual(resp.status_code, 200)
+            self.assertEqual(resp.data['id'], existing.id)
+
+        class FakeUnrelated(Exception):
+            pgcode = '23502'
+            diag = type('Diag', (), {'constraint_name': 'other_constraint'})()
+
+        err_other = IntegrityError('unrelated error')
+        err_other.__cause__ = FakeUnrelated()
+        with patch('apps.watchlist.views.Watchlist.objects.get_or_create', side_effect=err_other):
+            with self.assertRaises(IntegrityError):
+                self.client.post(f'/watchlist/{self.user1.user_id}/{self.movie2.movie_id}')
+
+    def test_watchlist_user_rating_boolean_and_numeric_validation(self):
+        self._auth_as('wa1@example.com')
+
+        # Reject JSON booleans, negative, >5, and fractional values
+        for bad_rating in (False, True, -1, 6, 3.5):
+            resp = self.client.post('/watchlist', {
+                'movieId': self.movie1.movie_id,
+                'status': 'PLAN_TO_WATCH',
+                'userRating': bad_rating,
+            }, format='json')
+            self.assertEqual(resp.status_code, 400, f"Expected 400 for userRating={bad_rating!r}")
+
+        # Accept 0 as unrated and 1..5 as valid ratings
+        r0 = self.client.post('/watchlist', {'movieId': self.movie1.movie_id, 'userRating': 0}, format='json')
+        self.assertEqual(r0.status_code, 200)
+        self.assertEqual(r0.data['userRating'], 0)
+
+        r4 = self.client.post('/watchlist', {'movieId': self.movie1.movie_id, 'userRating': 4}, format='json')
+        self.assertEqual(r4.status_code, 200)
+        self.assertEqual(r4.data['userRating'], 4)
+
+    def test_watchlist_upsert_real_postgres_unique_violation_recovery(self):
+        # Sequential interleaving triggering a real PostgreSQL 23505 unique_user_movie_watchlist violation
+        serializer = WatchlistUpsertSerializer(data={
+            'movieId': self.movie1.movie_id,
+            'status': 'COMPLETED',
+            'notes': 'Done',
+            'userRating': 5,
+        })
+        self.assertTrue(serializer.is_valid())
+
+        Watchlist.objects.create(user=self.user1, movie=self.movie1, status=WatchlistStatus.PLAN_TO_WATCH)
+
+        orig_sfu = Watchlist.objects.select_for_update
+        first_calls = [0]
+
+        def interleaved_sfu(*args, **kwargs):
+            qs = orig_sfu(*args, **kwargs)
+            orig_filter = qs.filter
+
+            def fake_filter(*f_args, **f_kwargs):
+                filtered = orig_filter(*f_args, **f_kwargs)
+                if first_calls[0] == 0:
+                    first_calls[0] += 1
+                    return filtered.none()
+                return filtered
+
+            qs.filter = fake_filter
+            return qs
+
+        with patch.object(Watchlist.objects, 'select_for_update', side_effect=interleaved_sfu):
+            saved = serializer.save_for_user(self.user1)
+
+        self.assertEqual(saved.status, WatchlistStatus.COMPLETED)
+        self.assertEqual(saved.notes, 'Done')
+        self.assertEqual(saved.user_rating, 5)
+        self.assertEqual(Watchlist.objects.filter(user=self.user1, movie=self.movie1).count(), 1)

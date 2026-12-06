@@ -1,3 +1,189 @@
-from django.shortcuts import render
+import re
+from django.contrib.auth import get_user_model
+from django.db import transaction
+from django.db.models import Avg, Count, FloatField, IntegerField, OuterRef, Q, Subquery, Value
+from django.db.models.functions import Coalesce
+from django.shortcuts import get_object_or_404
+from rest_framework import status
+from rest_framework.exceptions import ValidationError
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
 
-# Create your views here.
+from apps.accounts.models import UserRole
+from apps.accounts.permissions import IsAdminRole
+from apps.accounts.serializers import UserProfileSerializer
+from apps.admin_api.serializers import AdminRoleUpdateSerializer, AdminUserSummarySerializer
+from apps.chat.models import ChatMessage
+from apps.chat.serializers import ChatMessageSerializer
+from apps.movies.models import Movie
+from apps.ratings.models import Rating
+from apps.ratings.serializers import RatingSerializer
+from apps.social.models import Follow
+from apps.watchlist.models import Watchlist
+from apps.watchlist.serializers import WatchlistDtoSerializer
+
+User = get_user_model()
+
+
+def _lock_admins_and_target_user(uid):
+    """
+    Lock all active ADMIN rows in deterministic user_id ascending order before
+    locking the target user row. Must be called inside transaction.atomic().
+    Using this consistent lock order across all admin role updates (promotions
+    and demotions) and deletions prevents concurrent race conditions and deadlocks.
+    """
+    active_admins = list(
+        User.objects.select_for_update()
+        .filter(role=UserRole.ADMIN, is_active=True)
+        .order_by('user_id')
+    )
+    target_user = get_object_or_404(User.objects.select_for_update(), user_id=uid)
+    return active_admins, target_user
+
+
+class AdminStatsView(APIView):
+    permission_classes = (IsAuthenticated, IsAdminRole)
+
+    def get(self, request):
+        rating_agg = Rating.objects.aggregate(avg=Coalesce(Avg('score'), Value(0.0), output_field=FloatField()))
+        avg_val = round(float(rating_agg['avg']), 1) if rating_agg['avg'] else 0.0
+
+        genre_distribution = {}
+        for raw_genre in Movie.objects.exclude(genre__isnull=True).values_list('genre', flat=True):
+            for part in re.split(r'[|,]+', raw_genre):
+                clean = part.strip()
+                if clean:
+                    genre_distribution[clean] = genre_distribution.get(clean, 0) + 1
+
+        return Response({
+            'totalUsers': User.objects.count(),
+            'totalMovies': Movie.objects.count(),
+            'totalRatings': Rating.objects.count(),
+            'totalWatchlistEntries': Watchlist.objects.count(),
+            'totalMessages': ChatMessage.objects.count(),
+            'systemAverageRating': avg_val,
+            'genreDistribution': genre_distribution,
+        }, status=status.HTTP_200_OK)
+
+
+class AdminUserListView(APIView):
+    permission_classes = (IsAuthenticated, IsAdminRole)
+
+    def get(self, request):
+        ratings_count_sq = (
+            Rating.objects.filter(user_id=OuterRef('pk'))
+            .values('user_id')
+            .annotate(c=Count('rating_id'))
+            .values('c')[:1]
+        )
+        ratings_avg_sq = (
+            Rating.objects.filter(user_id=OuterRef('pk'))
+            .values('user_id')
+            .annotate(a=Avg('score'))
+            .values('a')[:1]
+        )
+        watchlist_count_sq = (
+            Watchlist.objects.filter(user_id=OuterRef('pk'))
+            .values('user_id')
+            .annotate(c=Count('id'))
+            .values('c')[:1]
+        )
+        following_count_sq = (
+            Follow.objects.filter(follower_id=OuterRef('pk'))
+            .values('follower_id')
+            .annotate(c=Count('id'))
+            .values('c')[:1]
+        )
+
+        users = User.objects.annotate(
+            ratings_count=Coalesce(Subquery(ratings_count_sq, output_field=IntegerField()), Value(0)),
+            avg_rating_given=Coalesce(Subquery(ratings_avg_sq, output_field=FloatField()), Value(0.0)),
+            watchlist_count=Coalesce(Subquery(watchlist_count_sq, output_field=IntegerField()), Value(0)),
+            following_count=Coalesce(Subquery(following_count_sq, output_field=IntegerField()), Value(0)),
+        ).order_by('user_id')
+
+        return Response(AdminUserSummarySerializer(users, many=True).data, status=status.HTTP_200_OK)
+
+
+class AdminUserDetailView(APIView):
+    permission_classes = (IsAuthenticated, IsAdminRole)
+
+    def get(self, request, user_id):
+        uid = int(user_id)
+        target_user = get_object_or_404(User, user_id=uid)
+
+        ratings_qs = list(
+            Rating.objects.filter(user_id=uid)
+            .select_related('user', 'movie')
+            .annotate(
+                _movie_avg=Coalesce(Avg('movie__ratings__score'), Value(0.0), output_field=FloatField()),
+                _movie_count=Count('movie__ratings'),
+            )
+            .order_by('-rating_id')
+        )
+        for r in ratings_qs:
+            r.movie.average_rating = getattr(r, '_movie_avg', 0.0)
+            r.movie.rating_count = getattr(r, '_movie_count', 0)
+
+        total_ratings = len(ratings_qs)
+        avg_rating = round(sum(r.score for r in ratings_qs) / total_ratings, 1) if total_ratings > 0 else 0.0
+
+        watchlist_qs = (
+            Watchlist.objects.filter(user_id=uid)
+            .select_related('movie')
+            .annotate(_movie_avg=Coalesce(Avg('movie__ratings__score'), Value(0.0), output_field=FloatField()))
+            .order_by('-updated_at', '-id')
+        )
+
+        friend_ids = Follow.objects.filter(follower_id=uid).values_list('following_id', flat=True)
+        friends_qs = User.objects.filter(user_id__in=friend_ids).order_by('user_id')
+
+        recent_messages_qs = (
+            ChatMessage.objects.select_related('sender', 'receiver', 'shared_movie')
+            .filter(Q(sender_id=uid) | Q(receiver_id=uid))
+            .order_by('-created_at', '-id')[:15]
+        )
+
+        return Response({
+            'user': UserProfileSerializer(target_user).data,
+            'ratings': RatingSerializer(ratings_qs, many=True).data,
+            'watchlist': WatchlistDtoSerializer(watchlist_qs, many=True).data,
+            'followedFriends': UserProfileSerializer(friends_qs, many=True).data,
+            'recentMessages': ChatMessageSerializer(recent_messages_qs, many=True).data,
+            'totalRatings': total_ratings,
+            'averageRating': avg_rating,
+        }, status=status.HTTP_200_OK)
+
+    def delete(self, request, user_id):
+        uid = int(user_id)
+        with transaction.atomic():
+            active_admins, target_user = _lock_admins_and_target_user(uid)
+            if target_user.role == UserRole.ADMIN and target_user.is_active and len(active_admins) <= 1:
+                raise ValidationError({'detail': 'Cannot delete the last active administrator.'})
+            target_user.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class AdminUserRoleUpdateView(APIView):
+    permission_classes = (IsAuthenticated, IsAdminRole)
+
+    def put(self, request, user_id):
+        uid = int(user_id)
+        serializer = AdminRoleUpdateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        new_role = serializer.validated_data['role']
+
+        with transaction.atomic():
+            active_admins, target_user = _lock_admins_and_target_user(uid)
+            if (
+                target_user.role == UserRole.ADMIN
+                and new_role != UserRole.ADMIN
+                and target_user.is_active
+                and len(active_admins) <= 1
+            ):
+                raise ValidationError({'role': ['Cannot demote the last active administrator.']})
+            target_user.role = new_role
+            target_user.save(update_fields=['role'])
+
+        return Response(UserProfileSerializer(target_user).data, status=status.HTTP_200_OK)

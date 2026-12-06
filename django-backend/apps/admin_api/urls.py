@@ -1,0 +1,14 @@
+from django.urls import re_path
+from apps.admin_api.views import (
+    AdminStatsView,
+    AdminUserDetailView,
+    AdminUserListView,
+    AdminUserRoleUpdateView,
+)
+
+urlpatterns = [
+    re_path(r'^stats/?$', AdminStatsView.as_view(), name='admin-stats'),
+    re_path(r'^users/?$', AdminUserListView.as_view(), name='admin-user-list'),
+    re_path(r'^users/(?P<user_id>\d+)/role/?$', AdminUserRoleUpdateView.as_view(), name='admin-user-role'),
+    re_path(r'^users/(?P<user_id>\d+)/?$', AdminUserDetailView.as_view(), name='admin-user-detail'),
+]

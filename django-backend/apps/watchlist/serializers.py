@@ -1,0 +1,143 @@
+from django.db import IntegrityError, transaction
+from django.shortcuts import get_object_or_404
+from rest_framework import serializers
+
+from apps.movies.models import Movie
+from apps.watchlist.models import Watchlist, WatchlistStatus
+
+
+class WatchlistEntrySerializer(serializers.ModelSerializer):
+    userId = serializers.IntegerField(source='user_id', read_only=True)
+    movieId = serializers.IntegerField(source='movie_id', read_only=True)
+    userRating = serializers.IntegerField(source='user_rating', read_only=True)
+    addedAt = serializers.DateTimeField(source='added_at', read_only=True)
+    updatedAt = serializers.DateTimeField(source='updated_at', read_only=True)
+
+    class Meta:
+        model = Watchlist
+        fields = ('id', 'userId', 'movieId', 'status', 'notes', 'userRating', 'addedAt', 'updatedAt')
+        read_only_fields = fields
+
+
+class WatchlistDtoSerializer(serializers.ModelSerializer):
+    userId = serializers.IntegerField(source='user_id', read_only=True)
+    movieId = serializers.IntegerField(source='movie_id', read_only=True)
+    title = serializers.SerializerMethodField()
+    genre = serializers.SerializerMethodField()
+    releaseYear = serializers.SerializerMethodField()
+    averageRating = serializers.SerializerMethodField()
+    status = serializers.SerializerMethodField()
+    notes = serializers.SerializerMethodField()
+    userRating = serializers.SerializerMethodField()
+    addedAt = serializers.DateTimeField(source='added_at', read_only=True)
+    updatedAt = serializers.DateTimeField(source='updated_at', read_only=True)
+
+    class Meta:
+        model = Watchlist
+        fields = (
+            'id',
+            'userId',
+            'movieId',
+            'title',
+            'genre',
+            'releaseYear',
+            'averageRating',
+            'status',
+            'notes',
+            'userRating',
+            'addedAt',
+            'updatedAt',
+        )
+        read_only_fields = fields
+
+    def get_title(self, obj):
+        return obj.movie.title if obj.movie_id and obj.movie else f"Movie #{obj.movie_id}"
+
+    def get_genre(self, obj):
+        return obj.movie.genre if obj.movie_id and obj.movie else "Cinema"
+
+    def get_releaseYear(self, obj):
+        return obj.movie.release_year if obj.movie_id and obj.movie else 2024
+
+    def get_averageRating(self, obj):
+        avg = getattr(obj, '_movie_avg', None)
+        if avg is not None and float(avg) > 0:
+            return round(float(avg), 1)
+        return 3.8
+
+    def get_status(self, obj):
+        return obj.status or WatchlistStatus.PLAN_TO_WATCH
+
+    def get_notes(self, obj):
+        return obj.notes if obj.notes is not None else ""
+
+    def get_userRating(self, obj):
+        return obj.user_rating if obj.user_rating is not None else 0
+
+
+class WatchlistUpsertSerializer(serializers.Serializer):
+    movieId = serializers.IntegerField()
+    status = serializers.CharField(required=False, allow_null=True, allow_blank=True)
+    notes = serializers.CharField(required=False, allow_null=True, allow_blank=True)
+    userRating = serializers.IntegerField(required=False, allow_null=True)
+
+    def validate_status(self, value):
+        if value is None:
+            return None
+        cleaned = value.strip().upper()
+        if not cleaned:
+            return None
+        if cleaned not in WatchlistStatus.values:
+            raise serializers.ValidationError(
+                f"Invalid status '{cleaned}'. Allowed values: {', '.join(WatchlistStatus.values)}."
+            )
+        return cleaned
+
+    def validate_userRating(self, value):
+        raw = self.initial_data.get('userRating') if isinstance(self.initial_data, dict) else None
+        if isinstance(raw, bool) or isinstance(raw, float):
+            raise serializers.ValidationError('userRating must be an integer between 1 and 5 (or 0 when unrated).')
+        if value is None or value == 0:
+            return None
+        if value < 0 or value > 5:
+            raise serializers.ValidationError('userRating must be between 1 and 5 (or 0 when unrated).')
+        return value
+
+    def validate_movieId(self, value):
+        return get_object_or_404(Movie, movie_id=value)
+
+    def save_for_user(self, user):
+        movie = self.validated_data['movieId']
+        incoming_status = self.validated_data.get('status')
+        has_notes = 'notes' in self.validated_data
+        notes = (self.validated_data.get('notes') or '').strip() if has_notes and self.validated_data.get('notes') is not None else None
+        user_rating = self.validated_data.get('userRating')
+
+        def _apply_fields(entry, is_new):
+            if incoming_status is not None:
+                entry.status = incoming_status
+            elif is_new or not entry.status:
+                entry.status = WatchlistStatus.PLAN_TO_WATCH
+            if has_notes and notes is not None:
+                entry.notes = notes
+            if user_rating is not None:
+                entry.user_rating = user_rating
+            entry.save()
+            return entry
+
+        try:
+            with transaction.atomic():
+                entry = Watchlist.objects.select_for_update().filter(user=user, movie=movie).first()
+                if entry is None:
+                    entry = Watchlist(user=user, movie=movie)
+                    return _apply_fields(entry, is_new=True)
+                return _apply_fields(entry, is_new=False)
+        except IntegrityError as exc:
+            cause = exc.__cause__
+            pgcode = getattr(cause, 'pgcode', None)
+            constraint = getattr(getattr(cause, 'diag', None), 'constraint_name', '') or ''
+            if pgcode in (None, '23505') and 'unique_user_movie_watchlist' in constraint:
+                with transaction.atomic():
+                    entry = Watchlist.objects.select_for_update().get(user=user, movie=movie)
+                    return _apply_fields(entry, is_new=False)
+            raise

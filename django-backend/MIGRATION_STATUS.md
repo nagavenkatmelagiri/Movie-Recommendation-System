@@ -1,23 +1,59 @@
-## PHASE 1
+## PHASE 1 - FOUNDATION
 
 [DONE] Django project
 [DONE] DRF
-[DONE] PostgreSQL configuration
+[DONE] PostgreSQL configuration (Using separate DB: `movie_recommendation_django`)
 [DONE] CORS
 [DONE] JWT foundation
-[DONE] Custom User foundation
+[DONE] Custom User foundation (internal PK remains `user_id` to preserve API compatibility)
 [DONE] Health endpoint
+[DONE] Security defaults fixed (SECRET_KEY, DEBUG, ALLOWED_HOSTS)
+[DONE] SQLite fallback removed
+
+## PHASE 2 - DOMAIN MODELS & CORRECTIONS (2.1 / 2.2)
+
+[DONE] Movie model (Future ML/TMDB fields prepared: `movielens_id`, `tmdb_id`, `poster_url` CharField for relative paths, `overview`; nullable `genre` matching Spring)
+[DONE] Rating model (Enforced one-rating-per-user-per-movie unique constraint and `1 <= score <= 5` DB check constraint)
+[DONE] Watchlist model (Enforced unique constraint, `WatchlistStatus` TextChoices + `watchlist_valid_status` DB check constraint)
+[DONE] Follow model (Enforced unique follow and prevent self-follow DB constraints)
+[DONE] ChatMessage model (Preserved denormalized nullable strings and chat history via `SET_NULL` on `sender`/`receiver`/`shared_movie`)
+[DONE] Account security & normalization (Prevented registration role escalation, constrained `User.role` to `USER`/`ADMIN`, added case-insensitive email uniqueness, added `get_by_natural_key` mixed-case login, enforced `AUTH_PASSWORD_VALIDATORS`, and handled concurrent duplicate `IntegrityError` safely)
+[DONE] API_CONTRACT.md corrected against Spring Boot controllers, DTOs, and SecurityConfig.java (with Phase 3 compatibility decisions documented)
+[DONE] Tests passing against PostgreSQL.
+
+## PHASE 3 - AUTHENTICATION IMPLEMENTATION
+
+[DONE] Spring-compatible `/auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout`, `/auth/me` (and `/api/auth/...` routes without `APPEND_SLASH` redirect issues)
+[DONE] SimpleJWT policy configured (15m access, 7d refresh, rotation + `token_blacklist` enabled & migrated)
+[DONE] Custom `LoginSerializer` matching Spring `AuthResponse` (`token`, `tokenType`, `userId`, `name`, `email`, `role`, `refreshToken`)
+[DONE] `UserProfileSerializer` for `/auth/me` (safe camelCase fields only, no password/staff fields)
+[DONE] Reusable `IsAuthenticated` and `IsAdminRole` (DB-role-checked) permission classes
+[DONE] Scoped rate limiting on login (`10/minute`) and registration (`5/minute`)
+[DONE] `UserManager.create_superuser()` enforces `is_staff=True`, `is_superuser=True`, `role=ADMIN`
+
+## PHASE 4 - MOVIE API IMPLEMENTATION
+
+[DONE] Movie listing, details (`GET /movies/{id}`), search (`GET /movies/search`), trending (`GET /movies/trending`), and average rating (`GET /movies/{id}/average-rating`)
+[DONE] Single-query DB rating aggregation (`Coalesce(Avg(...), 0.0)`, `Count(...)`) with zero N+1 queries
+[DONE] Bare JSON array default for React compatibility + explicit optional `?page=` / `?pageSize=` pagination (max 100)
+[DONE] Admin movie creation (`POST /admin/movies`, `POST /movies`) and deletion (`DELETE /admin/movies/{id}`) protected by `IsAuthenticated` + `IsAdminRole`
+
+## PHASE 5 - RATINGS & WATCHLIST API IMPLEMENTATION
+
+[DONE] Rating endpoints (`POST/GET /ratings`, `GET /ratings/history/{userId}`, `GET /ratings/friends/{userId}`, `GET /ratings/user/{userId}/movie/{movieId}`)
+[DONE] Watchlist endpoints (`POST/PUT /watchlist`, `GET /watchlist/{userId}`, `GET /watchlist/{userId}/status/{status}`, `POST/DELETE /watchlist/{userId}/{movieId}`)
+[DONE] Strict JWT ownership enforcement (`request.user`), atomic upserts, strict nested `movieId` / `userRating` validation, non-destructive quick-add, and zero-N+1 `select_related` + aggregate queries
+
+## PHASE 6 - SOCIAL, CHAT & ADMIN API IMPLEMENTATION
+
+[DONE] Social / Follow endpoints (`POST/DELETE /follow/{followerId}/{followingId}`, `GET /follow/{userId}`, `GET /follow/friends/{userId}`, `GET /follow/followers/{userId}`, `GET /follow/is-following/{followerId}/{followingId}`)
+[DONE] Safe authenticated user directory (`GET /users` and `GET /api/users/` excluding inactive accounts and credential fields)
+[DONE] Direct Chat REST endpoints (`POST /messages`, `GET /messages/{user1}/{user2}`, `GET /messages/user/{userId}`) with movie-sharing snapshots and `SET_NULL` history preservation
+[DONE] Admin Dashboard & User Management endpoints (`GET /admin/stats`, `GET /admin/users`, `GET /admin/users/{userId}`, `PUT /admin/users/{userId}/role`, `DELETE /admin/users/{userId}`) with `IsAdminRole` and atomic `select_for_update` last-admin safeguards
 
 ## NOT YET MIGRATED
 
-[ ] Movie
-[ ] Rating
-[ ] Watchlist
-[ ] Follow
-[ ] ChatMessage
-[ ] Admin
-[ ] Full authentication behavior
-[ ] ML integration
+[ ] ML integration (FastAPI)
 [ ] React integration
 [ ] Dataset changes
 [ ] Hugging Face

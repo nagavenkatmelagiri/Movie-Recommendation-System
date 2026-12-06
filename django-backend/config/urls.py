@@ -1,26 +1,67 @@
 from django.contrib import admin
-from django.urls import path, include
+from django.urls import path, re_path, include
 from django.http import JsonResponse
-from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
-from apps.accounts.views import RegisterView
+
+from apps.accounts.views import (
+    LoginView,
+    LogoutView,
+    MeView,
+    RefreshView,
+    RegisterView,
+    SpringRegisterView,
+    UserDirectoryView,
+)
+from apps.movies.views import AdminMovieCreateView, AdminMovieDeleteView
+
 
 def health_check(request):
     return JsonResponse({"status": "ok"})
 
-urlpatterns = [
-    path('admin/', admin.site.urls),
-    path('api/health/', health_check, name='health'),
-    
-    # Auth JWT Endpoints
-    path('api/auth/login/', TokenObtainPairView.as_view(), name='token_obtain_pair'),
-    path('api/auth/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
-    path('api/auth/register/', RegisterView.as_view(), name='auth_register'),
 
-    # Placeholders for phase 2
-    # path('api/movies/', include('apps.movies.urls')),
-    # path('api/ratings/', include('apps.ratings.urls')),
-    # path('api/watchlist/', include('apps.watchlist.urls')),
-    # path('api/social/', include('apps.social.urls')),
-    # path('api/chat/', include('apps.chat.urls')),
-    # path('api/admin/', include('apps.admin_api.urls')),
+urlpatterns = [
+    # Phase 4: Admin Movie Management (must precede Django admin/ catch-all)
+    re_path(r'^admin/movies/?$', AdminMovieCreateView.as_view(), name='admin-movie-create'),
+    re_path(r'^admin/movies/(?P<movie_id>\d+)/?$', AdminMovieDeleteView.as_view(), name='admin-movie-delete'),
+    re_path(r'^api/admin/movies/?$', AdminMovieCreateView.as_view(), name='api-admin-movie-create'),
+    re_path(r'^api/admin/movies/(?P<movie_id>\d+)/?$', AdminMovieDeleteView.as_view(), name='api-admin-movie-delete'),
+
+    # Phase 6: Admin Dashboard & User Management (must precede Django admin/ catch-all)
+    re_path(r'^admin/(?=(?:stats|users)(?:/|$))', include(('apps.admin_api.urls', 'admin_api'), namespace='admin-api')),
+    re_path(r'^api/admin/(?=(?:stats|users)(?:/|$))', include(('apps.admin_api.urls', 'admin_api'), namespace='api-admin-api')),
+
+    path('admin/', admin.site.urls),
+    re_path(r'^health/?$', health_check, name='health_root'),
+    re_path(r'^api/health/?$', health_check, name='health'),
+
+    # Spring-compatible Auth Endpoints (no trailing slash required)
+    re_path(r'^auth/register/?$', SpringRegisterView.as_view(), name='spring_auth_register'),
+    re_path(r'^auth/login/?$', LoginView.as_view(), name='spring_auth_login'),
+    re_path(r'^auth/refresh/?$', RefreshView.as_view(), name='spring_auth_refresh'),
+    re_path(r'^auth/logout/?$', LogoutView.as_view(), name='spring_auth_logout'),
+    re_path(r'^auth/me/?$', MeView.as_view(), name='spring_auth_me'),
+
+    # Existing Django /api/auth/ Routes
+    re_path(r'^api/auth/register/?$', RegisterView.as_view(), name='auth_register'),
+    re_path(r'^api/auth/login/?$', LoginView.as_view(), name='token_obtain_pair'),
+    re_path(r'^api/auth/refresh/?$', RefreshView.as_view(), name='token_refresh'),
+    re_path(r'^api/auth/logout/?$', LogoutView.as_view(), name='auth_logout'),
+    re_path(r'^api/auth/me/?$', MeView.as_view(), name='auth_me'),
+
+    # Phase 4: Movie APIs (Spring-compatible + /api/ aliases)
+    re_path(r'^movies(?:/|$)', include(('apps.movies.urls', 'movies'), namespace='movies')),
+    re_path(r'^api/movies(?:/|$)', include(('apps.movies.urls', 'movies'), namespace='api-movies')),
+
+    # Phase 5: Ratings & Watchlist APIs (Spring-compatible + /api/ aliases)
+    re_path(r'^ratings(?:/|$)', include(('apps.ratings.urls', 'ratings'), namespace='ratings')),
+    re_path(r'^api/ratings(?:/|$)', include(('apps.ratings.urls', 'ratings'), namespace='api-ratings')),
+    re_path(r'^watchlist(?:/|$)', include(('apps.watchlist.urls', 'watchlist'), namespace='watchlist')),
+    re_path(r'^api/watchlist(?:/|$)', include(('apps.watchlist.urls', 'watchlist'), namespace='api-watchlist')),
+
+    # Phase 6: Social (Follow) & Chat APIs (Spring-compatible + /api/ aliases)
+    re_path(r'^users/?$', UserDirectoryView.as_view(), name='user-list'),
+    re_path(r'^api/users/?$', UserDirectoryView.as_view(), name='api-user-list'),
+    re_path(r'^follow(?:/|$)', include(('apps.social.urls', 'social'), namespace='social')),
+    re_path(r'^api/follow(?:/|$)', include(('apps.social.urls', 'social'), namespace='api-social')),
+    re_path(r'^messages(?:/|$)', include(('apps.chat.urls', 'chat'), namespace='chat')),
+    re_path(r'^api/messages(?:/|$)', include(('apps.chat.urls', 'chat'), namespace='api-chat')),
 ]

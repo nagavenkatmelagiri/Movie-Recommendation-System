@@ -1,0 +1,254 @@
+import json
+import logging
+import socket
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from typing import Any
+
+from django.conf import settings
+from django.db.models import Avg, Count, FloatField, Q, Value
+from django.db.models.functions import Coalesce, Round
+
+from apps.movies.models import Movie
+from apps.movies.serializers import MovieSerializer
+
+logger = logging.getLogger('apps.movies.ml_client')
+
+
+class MLServiceError(Exception):
+    """Base error for internal FastAPI ML service communication."""
+
+
+class MLServiceConfigError(MLServiceError):
+    """Raised when ML_SERVICE_BASE_URL or ML_SERVICE_API_KEY is missing or invalid."""
+
+
+class MLServiceUnavailableError(MLServiceError):
+    """Raised when the FastAPI ML service cannot be reached or returns 5xx."""
+
+
+class MLServiceTimeoutError(MLServiceError):
+    """Raised when the FastAPI ML service times out."""
+
+
+class MLServiceBadResponseError(MLServiceError):
+    """Raised when the FastAPI ML service returns malformed JSON or an invalid schema."""
+
+
+def _is_valid_positive_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value > 0
+
+
+def _get_config() -> tuple[str, str, float]:
+    base_url = str(getattr(settings, 'ML_SERVICE_BASE_URL', '') or '').strip().rstrip('/')
+    api_key = str(getattr(settings, 'ML_SERVICE_API_KEY', '') or '').strip()
+    timeout_raw = getattr(settings, 'ML_SERVICE_TIMEOUT_SECONDS', 5.0)
+    try:
+        timeout = float(timeout_raw)
+    except (TypeError, ValueError):
+        timeout = 5.0
+    if timeout <= 0:
+        timeout = 5.0
+
+    if not base_url or not (base_url.startswith('http://') or base_url.startswith('https://')):
+        raise MLServiceConfigError('ML_SERVICE_BASE_URL is not configured.')
+    if not api_key:
+        raise MLServiceConfigError('ML_SERVICE_API_KEY is not configured.')
+
+    return base_url, api_key, timeout
+
+
+def _validate_ml_items(payload: Any) -> list[dict[str, Any]]:
+    if isinstance(payload, dict) and 'recommendations' in payload:
+        payload = payload['recommendations']
+
+    if not isinstance(payload, list):
+        raise MLServiceBadResponseError('Upstream ML response must be a JSON list.')
+
+    validated: list[dict[str, Any]] = []
+    for item in payload:
+        if not isinstance(item, dict):
+            raise MLServiceBadResponseError('Each ML recommendation item must be an object.')
+
+        movie_id = item.get('movieId')
+        if not _is_valid_positive_int(movie_id):
+            raise MLServiceBadResponseError('Invalid movieId in upstream ML response.')
+
+        cleaned: dict[str, Any] = {'movieId': movie_id}
+
+        if 'score' in item and item['score'] is not None:
+            if isinstance(item['score'], bool) or not isinstance(item['score'], (int, float)):
+                raise MLServiceBadResponseError('Invalid score in upstream ML response.')
+            cleaned['score'] = float(item['score'])
+
+        if 'matchScore' in item and item['matchScore'] is not None:
+            if isinstance(item['matchScore'], bool) or not isinstance(item['matchScore'], (int, float)):
+                raise MLServiceBadResponseError('Invalid matchScore in upstream ML response.')
+            cleaned['matchScore'] = int(round(item['matchScore']))
+
+        if 'rationale' in item and item['rationale'] is not None:
+            if not isinstance(item['rationale'], str):
+                raise MLServiceBadResponseError('Invalid rationale in upstream ML response.')
+            cleaned['rationale'] = item['rationale']
+
+        if 'reason' in item and item['reason'] is not None:
+            if not isinstance(item['reason'], str):
+                raise MLServiceBadResponseError('Invalid reason in upstream ML response.')
+            cleaned['reason'] = item['reason']
+
+        validated.append(cleaned)
+
+    return validated
+
+
+def _request_json(
+    method: str,
+    path: str,
+    category: str,
+    query_params: dict[str, Any] | None = None,
+    json_body: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    base_url, api_key, timeout = _get_config()
+    url = f'{base_url}{path}'
+    if query_params:
+        url = f'{url}?{urllib.parse.urlencode(query_params)}'
+
+    headers = {
+        'Accept': 'application/json',
+        'X-ML-Service-Key': api_key,
+    }
+    data = None
+    if json_body is not None:
+        headers['Content-Type'] = 'application/json'
+        data = json.dumps(json_body).encode('utf-8')
+
+    req = urllib.request.Request(url=url, data=data, headers=headers, method=method)
+    start = time.monotonic()
+
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            status_code = getattr(resp, 'status', 200)
+            raw_bytes = resp.read()
+    except (socket.timeout, TimeoutError):
+        duration_ms = (time.monotonic() - start) * 1000
+        logger.warning('ml_client category=%s outcome=timeout duration_ms=%.2f', category, duration_ms)
+        raise MLServiceTimeoutError('Upstream ML service timed out.')
+    except urllib.error.HTTPError as exc:
+        duration_ms = (time.monotonic() - start) * 1000
+        logger.warning(
+            'ml_client category=%s outcome=http_error upstream_status=%s duration_ms=%.2f',
+            category,
+            exc.code,
+            duration_ms,
+        )
+        if 500 <= exc.code < 600:
+            raise MLServiceUnavailableError('Upstream ML service unavailable.')
+        raise MLServiceBadResponseError('Upstream ML service rejected the request.')
+    except urllib.error.URLError as exc:
+        duration_ms = (time.monotonic() - start) * 1000
+        if isinstance(exc.reason, (socket.timeout, TimeoutError)):
+            logger.warning('ml_client category=%s outcome=timeout duration_ms=%.2f', category, duration_ms)
+            raise MLServiceTimeoutError('Upstream ML service timed out.')
+        logger.warning('ml_client category=%s outcome=connection_error duration_ms=%.2f', category, duration_ms)
+        raise MLServiceUnavailableError('Upstream ML service connection failed.')
+    except OSError:
+        duration_ms = (time.monotonic() - start) * 1000
+        logger.warning('ml_client category=%s outcome=connection_error duration_ms=%.2f', category, duration_ms)
+        raise MLServiceUnavailableError('Upstream ML service connection failed.')
+
+    try:
+        parsed = json.loads(raw_bytes.decode('utf-8'))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        duration_ms = (time.monotonic() - start) * 1000
+        logger.warning(
+            'ml_client category=%s outcome=invalid_json upstream_status=%s duration_ms=%.2f',
+            category,
+            status_code,
+            duration_ms,
+        )
+        raise MLServiceBadResponseError('Upstream ML service returned invalid JSON.')
+
+    validated = _validate_ml_items(parsed)
+    duration_ms = (time.monotonic() - start) * 1000
+    logger.info(
+        'ml_client category=%s outcome=success upstream_status=%s count=%d duration_ms=%.2f',
+        category,
+        status_code,
+        len(validated),
+        duration_ms,
+    )
+    return validated
+
+
+def get_recommendations(user_id: int) -> list[dict[str, Any]]:
+    return _request_json('GET', f'/recommend/{int(user_id)}', category='ml.recommend')
+
+
+def search_movies(query: str, limit: int = 30) -> list[dict[str, Any]]:
+    return _request_json(
+        'GET',
+        '/search',
+        category='ml.search',
+        query_params={'q': query, 'limit': int(limit)},
+    )
+
+
+def ai_recommend(prompt: str, top_n: int = 8) -> list[dict[str, Any]]:
+    return _request_json(
+        'POST',
+        '/ai-recommend',
+        category='ml.ai_recommend',
+        json_body={'prompt': prompt, 'top_n': int(top_n)},
+    )
+
+
+def enrich_ml_recommendations(ml_items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """
+    Resolve ML movieId values against Django's Movie table in a single bulk query,
+    preserving FastAPI's ranking order and discarding unknown or deleted movie IDs.
+    """
+    if not ml_items:
+        return []
+
+    ml_ids = [item['movieId'] for item in ml_items]
+    movies_qs = (
+        Movie.objects.annotate(
+            average_rating=Coalesce(
+                Round(Avg('ratings__score'), 1),
+                Value(0.0),
+                output_field=FloatField(),
+            ),
+            rating_count=Count('ratings'),
+        )
+        .filter(Q(movielens_id__in=ml_ids) | Q(movie_id__in=ml_ids))
+    )
+
+    by_movielens: dict[int, Movie] = {}
+    by_pk: dict[int, Movie] = {}
+    for movie in movies_qs:
+        if movie.movielens_id is not None:
+            by_movielens[movie.movielens_id] = movie
+        by_pk[movie.movie_id] = movie
+
+    enriched: list[dict[str, Any]] = []
+    seen_movie_ids: set[int] = set()
+
+    for item in ml_items:
+        ml_id = item['movieId']
+        movie = by_movielens.get(ml_id) or by_pk.get(ml_id)
+        if movie is None or movie.movie_id in seen_movie_ids:
+            continue
+
+        seen_movie_ids.add(movie.movie_id)
+        data = dict(MovieSerializer(movie).data)
+        data['genres'] = movie.genre.split('|') if movie.genre else []
+
+        for optional_key in ('score', 'matchScore', 'rationale', 'reason'):
+            if optional_key in item:
+                data[optional_key] = item[optional_key]
+
+        enriched.append(data)
+
+    return enriched

@@ -131,3 +131,8 @@ SIMPLE_JWT = {
 CORS_ALLOWED_ORIGINS = os.environ.get('CORS_ALLOWED_ORIGINS', '').split(',')
 if not CORS_ALLOWED_ORIGINS or CORS_ALLOWED_ORIGINS == ['']:
     CORS_ALLOWED_ORIGINS = []
+
+# Phase 7: Internal FastAPI ML Service Configuration
+ML_SERVICE_BASE_URL = os.environ.get('ML_SERVICE_BASE_URL', '').strip()
+ML_SERVICE_API_KEY = os.environ.get('ML_SERVICE_API_KEY', '').strip()
+ML_SERVICE_TIMEOUT_SECONDS = float(os.environ.get('ML_SERVICE_TIMEOUT_SECONDS', '5.0'))

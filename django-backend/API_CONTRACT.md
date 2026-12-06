@@ -265,11 +265,27 @@ Verified against the Spring Boot source files in `springboot-backend/movie-recom
   curl http://localhost:8080/messages/1/2 -H "Authorization: Bearer <TOKEN>"
   ```
 
-### 1.7 RecommendationController (`/ml`)
-- **GET /ml/{userId}** -> Proxies to FastAPI `/recommend/{userId}`
-- **GET /ml/search?query=...** -> Proxies to FastAPI `/search?q=...`
-- **POST /ml/ai-recommend** -> Proxies JSON body to FastAPI `/ai-recommend`
-- **ML Service Failure Response (`MlService.java`):** On any exception or null body, Spring logs the error and returns an empty JSON array `[]` (`List.of()`) with HTTP 200.
+### 1.7 RecommendationController (`/ml` and `/api/ml`) *(Implemented in Phase 7)*
+- **Internal Service Boundary & Security:**
+  - Django authenticates users via JWT (`IsAuthenticated`), enforces ownership, validates inputs, calls FastAPI (`ML_SERVICE_BASE_URL`) with header `X-ML-Service-Key: <ML_SERVICE_API_KEY>` and timeout `ML_SERVICE_TIMEOUT_SECONDS` (default `5.0s`), validates upstream JSON, and bulk-resolves returned ML `movieId` values against PostgreSQL `movies` (`movielens_id` or `movie_id`), discarding unknown/deleted IDs without fabricating metadata.
+  - FastAPI (`ml-recommendation/api/app.py`) exposes `GET /health` (liveness), `GET /ready` (`200` when model loaded, `503` when not loaded), and key-protected `GET /recommend/{user_id}`, `GET /search?q=...&limit=30`, `POST /ai-recommend` (using constant-time `hmac.compare_digest` on `X-ML-Service-Key`, lazy singleton loading of `ml-1m` in `model/recommender.py`).
+- **GET `/ml/{userId}`** & **GET `/api/ml/{userId}/`**
+  - **Auth Required:** Yes (`IsAuthenticated`; `userId == request.user.user_id` or `ADMIN`; `403` otherwise; `400` if `userId <= 0`).
+  - **Proxies To:** FastAPI `GET /recommend/{userId}`. Returns bare JSON array of enriched Django movie objects (`[]` if empty).
+- **GET `/ml/search?query=...&limit=30`** & **GET `/api/ml/search/`**
+  - **Auth Required:** Yes (`IsAuthenticated`). Validates `query` (`1..200` non-blank chars) and `limit` (`1..100`, default `30`).
+  - **Proxies To:** FastAPI `GET /search?q=...&limit=...`. Returns bare JSON array of enriched Django movie objects.
+- **POST `/ml/ai-recommend`** & **POST `/api/ml/ai-recommend/`**
+  - **Auth Required:** Yes (`IsAuthenticated`). Derives user identity from JWT (ignores client `userId`). Validates `prompt` (`1..500` non-blank chars) and `top_n` (`1..50`, default `8`, rejects booleans).
+  - **Proxies To:** FastAPI `POST /ai-recommend`. Returns bare JSON array of enriched movie objects preserving `matchScore` and `rationale`.
+- **Error Mapping:** Missing config or FastAPI unavailable/5xx -> `503`; upstream timeout -> `504`; invalid JSON, invalid ML schema, or upstream 4xx -> `502`; invalid user input -> `400`; unauthenticated/forbidden -> `401`/`403`. Never exposes `ML_SERVICE_API_KEY`, internal URLs, or filesystem paths.
+- **Sample cURL Commands:**
+  ```bash
+  curl http://localhost:8000/ml/1 -H "Authorization: Bearer <TOKEN>"
+  curl "http://localhost:8000/ml/search?query=Sci-Fi&limit=10" -H "Authorization: Bearer <TOKEN>"
+  curl -X POST http://localhost:8000/ml/ai-recommend -H "Authorization: Bearer <TOKEN>" \
+    -H "Content-Type: application/json" -d '{"prompt":"mind-bending sci-fi thriller","top_n":8}'
+  ```
 
 ### 1.8 UserController (`/users` and `/api/users`)
 - **GET `/users`** & **GET `/api/users/`** *(Implemented in Phase 6.1)*

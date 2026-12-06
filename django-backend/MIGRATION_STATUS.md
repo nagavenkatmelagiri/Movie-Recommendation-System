@@ -51,10 +51,13 @@
 [DONE] Direct Chat REST endpoints (`POST /messages`, `GET /messages/{user1}/{user2}`, `GET /messages/user/{userId}`) with movie-sharing snapshots and `SET_NULL` history preservation
 [DONE] Admin Dashboard & User Management endpoints (`GET /admin/stats`, `GET /admin/users`, `GET /admin/users/{userId}`, `PUT /admin/users/{userId}/role`, `DELETE /admin/users/{userId}`) with `IsAdminRole`, atomic `select_for_update` last-admin safeguards, in-transaction actor revalidation, operational boundary docs, and 20x PostgreSQL concurrency repeatability verification
 
+## PHASE 7 - FASTAPI & MACHINE LEARNING SERVICE INTEGRATION
+
+[DONE] ML integration (FastAPI `ml-recommendation` service hardened with lazy singleton model loading, `/health` & `/ready` probes, constant-time `X-ML-Service-Key` internal auth, input/output Pydantic validation, and `TestClient` suite; Django `apps/movies/ml_client.py` + `ml_views.py` proxy routes `/ml/{userId}`, `/ml/search`, `/ml/ai-recommend` with JWT ownership, bulk `Movie` enrichment, and `502`/`503`/`504` error mapping)
+
 ## NOT YET MIGRATED
 
-[ ] ML integration (FastAPI)
-[ ] React integration
+[ ] React integration (Phase 8)
 [ ] Dataset changes
 [ ] Hugging Face
 [ ] Ollama

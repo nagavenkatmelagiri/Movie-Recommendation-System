@@ -64,4 +64,8 @@ urlpatterns = [
     re_path(r'^api/follow(?:/|$)', include(('apps.social.urls', 'social'), namespace='api-social')),
     re_path(r'^messages(?:/|$)', include(('apps.chat.urls', 'chat'), namespace='chat')),
     re_path(r'^api/messages(?:/|$)', include(('apps.chat.urls', 'chat'), namespace='api-chat')),
+
+    # Phase 7: FastAPI ML Integration Proxy APIs (Spring-compatible + /api/ aliases)
+    re_path(r'^ml(?:/|$)', include(('apps.movies.ml_urls', 'ml'), namespace='ml')),
+    re_path(r'^api/ml(?:/|$)', include(('apps.movies.ml_urls', 'ml'), namespace='api-ml')),
 ]

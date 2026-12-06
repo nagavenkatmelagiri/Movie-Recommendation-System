@@ -275,6 +275,10 @@ Verified against the Spring Boot source files in `springboot-backend/movie-recom
 - **GET `/users`** & **GET `/api/users/`** *(Implemented in Phase 6.1)*
   - **Auth Required:** Yes (`IsAuthenticated`, JWT Bearer token required; `401` if unauthenticated).
   - **Behavior:** Returns active users (`is_active=True`) ordered deterministically by `user_id` as a bare JSON array using `UserProfileSerializer` (`userId`, `name`, `email`, `role` — never exposes `password`, `is_staff`, or `is_superuser`).
+  - **Privacy & Deployment Considerations (F4):**
+    - `GET /users` requires authentication (`401` for anonymous requests) and is **not** public, but it returns the `email` and `role` of every active user. This is a deliberate discovery-feature decision inherited from the current React frontend contract (`FriendsActivity.jsx`).
+    - **Potential risks:** Any authenticated user can enumerate active user email addresses; open self-registration (`POST /auth/register`) increases the email-harvesting surface; and the endpoint is currently unpaginated (which should be reconsidered before public hosting).
+    - **Future deployment considerations:** Evaluate removing `email` from non-admin discovery responses (returning minimal public profile fields such as `userId` and `name`), adding pagination, adding per-user rate limiting, and enabling abuse monitoring before public production exposure.
   - **Frontend Integration Note (Phase 8):** `react-frontend/src/components/FriendsActivity/FriendsActivity.jsx` currently calls `GET /users` using ordinary `axios` without attaching the JWT header; Phase 8 must migrate this call to the authenticated API client.
 - **POST `/users`** — Intentionally **NOT implemented** in Django (insecure unhashed password user creation in Spring; public registration uses `POST /auth/register`).
 - **GET `/users/email/{email}`** — Intentionally **NOT implemented** in Django (insecure public email lookup in Spring). `react-frontend/src/App.jsx` currently has a `/users/email/{email}` fallback; Phase 8 must replace it with the authenticated `GET /auth/me` endpoint.
@@ -287,6 +291,10 @@ Verified against the Spring Boot source files in `springboot-backend/movie-recom
 - **PUT `/admin/users/{userId}/role`** & **PUT `/api/admin/users/{userId}/role/`** -> Request JSON body `{"role": "USER" | "ADMIN"}`. Rejects invalid roles (`400`) and prevents demoting the last active `ADMIN` (`400`). Returns safe `UserProfileSerializer` (`200 OK`).
 - **DELETE `/admin/users/{userId}`** & **DELETE `/api/admin/users/{userId}/`** -> Prevents deleting the last active `ADMIN` (`400`). Deleting a user cascades `Rating`, `Watchlist`, and `Follow` records while preserving `ChatMessage` history (`SET_NULL` on `sender`/`receiver` with `senderName`/`receiverName` snapshots). Returns `204 No Content` (`404` if missing).
 - **POST `/admin/movies`** & **DELETE `/admin/movies/{movieId}`** -> Implemented in Phase 4 (`IsAuthenticated` + `IsAdminRole`).
+- **Operational Safeguard Boundary (F5):**
+  - The last-active-admin invariant (locking all active `ADMIN` rows with `SELECT ... FOR UPDATE` in ascending `user_id` order, revalidating the requesting actor inside `transaction.atomic()`, and rejecting demotion/deletion when `len(active_admins) <= 1`) is enforced at the **guarded Django Admin API transaction layer**.
+  - Direct SQL queries, Django shell (`manage.py shell`) operations, Django Admin site edits outside the API, or unguarded management scripts bypass this application-level protection.
+  - All production administrator role changes and user deletions **must** go through the guarded Admin API or an explicitly audited operational procedure (a database-level trigger is intentionally not added without a separate design review).
 - **Sample cURL Commands:**
   ```bash
   curl http://localhost:8080/admin/stats -H "Authorization: Bearer <ADMIN_TOKEN>"

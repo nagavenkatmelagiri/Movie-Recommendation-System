@@ -47,9 +47,9 @@
 ## PHASE 6 - SOCIAL, CHAT & ADMIN API IMPLEMENTATION
 
 [DONE] Social / Follow endpoints (`POST/DELETE /follow/{followerId}/{followingId}`, `GET /follow/{userId}`, `GET /follow/friends/{userId}`, `GET /follow/followers/{userId}`, `GET /follow/is-following/{followerId}/{followingId}`)
-[DONE] Safe authenticated user directory (`GET /users` and `GET /api/users/` excluding inactive accounts and credential fields)
+[DONE] Safe authenticated user directory (`GET /users` and `GET /api/users/` excluding inactive accounts and credential fields; privacy/pagination/rate-limiting trade-offs documented in `API_CONTRACT.md`)
 [DONE] Direct Chat REST endpoints (`POST /messages`, `GET /messages/{user1}/{user2}`, `GET /messages/user/{userId}`) with movie-sharing snapshots and `SET_NULL` history preservation
-[DONE] Admin Dashboard & User Management endpoints (`GET /admin/stats`, `GET /admin/users`, `GET /admin/users/{userId}`, `PUT /admin/users/{userId}/role`, `DELETE /admin/users/{userId}`) with `IsAdminRole` and atomic `select_for_update` last-admin safeguards
+[DONE] Admin Dashboard & User Management endpoints (`GET /admin/stats`, `GET /admin/users`, `GET /admin/users/{userId}`, `PUT /admin/users/{userId}/role`, `DELETE /admin/users/{userId}`) with `IsAdminRole`, atomic `select_for_update` last-admin safeguards, in-transaction actor revalidation, operational boundary docs, and 20x PostgreSQL concurrency repeatability verification
 
 ## NOT YET MIGRATED
 

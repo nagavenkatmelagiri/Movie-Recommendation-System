@@ -254,3 +254,160 @@ class AdminConcurrencyTests(TransactionTestCase):
         user_c.refresh_from_db()
         self.assertEqual(user_c.role, UserRole.USER)
         self.assertGreaterEqual(User.objects.filter(role=UserRole.ADMIN, is_active=True).count(), 1)
+
+    def test_concurrent_self_demotion_preserves_last_admin(self):
+        from apps.admin_api import views as admin_views
+
+        self.assertEqual(User.objects.filter(role=UserRole.ADMIN, is_active=True).count(), 2)
+        token1 = self._get_token('con_adm1@example.com')
+        token2 = self._get_token('con_adm2@example.com')
+
+        barrier = threading.Barrier(2)
+        results = []
+        orig_lock_helper = admin_views._lock_admins_and_target_user
+
+        def synchronized_lock_helper(actor_id, target_uid):
+            # Both requests have already passed DRF auth and IsAdminRole before entering the lock helper
+            barrier.wait(timeout=10)
+            return orig_lock_helper(actor_id, target_uid)
+
+        def worker(token, target_id):
+            try:
+                client = APIClient()
+                client.credentials(HTTP_AUTHORIZATION=f'Bearer {token}')
+                resp = client.put(f'/admin/users/{target_id}/role', {'role': 'USER'}, format='json')
+                results.append(resp.status_code)
+            finally:
+                connections.close_all()
+
+        with patch.object(admin_views, '_lock_admins_and_target_user', side_effect=synchronized_lock_helper):
+            t1 = threading.Thread(target=worker, args=(token1, self.admin1.user_id))
+            t2 = threading.Thread(target=worker, args=(token2, self.admin2.user_id))
+            t1.start()
+            t2.start()
+            t1.join(timeout=15)
+            t2.join(timeout=15)
+            self.assertFalse(t1.is_alive())
+            self.assertFalse(t2.is_alive())
+
+        self.assertEqual(len(results), 2)
+        self.assertEqual(results.count(200), 1, f"Expected exactly 1 self-demotion success, got {results}")
+        self.assertEqual(results.count(400), 1, f"Expected exactly 1 last-admin 400 rejection, got {results}")
+        self.assertEqual(User.objects.filter(role=UserRole.ADMIN, is_active=True).count(), 1)
+
+    def test_concurrent_self_deletion_preserves_last_admin(self):
+        from apps.admin_api import views as admin_views
+
+        self.assertEqual(User.objects.filter(role=UserRole.ADMIN, is_active=True).count(), 2)
+        token1 = self._get_token('con_adm1@example.com')
+        token2 = self._get_token('con_adm2@example.com')
+
+        barrier = threading.Barrier(2)
+        results = []
+        orig_lock_helper = admin_views._lock_admins_and_target_user
+
+        def synchronized_lock_helper(actor_id, target_uid):
+            # Both requests have already passed DRF auth and IsAdminRole before entering the lock helper
+            barrier.wait(timeout=10)
+            return orig_lock_helper(actor_id, target_uid)
+
+        def worker(token, target_id):
+            try:
+                client = APIClient()
+                client.credentials(HTTP_AUTHORIZATION=f'Bearer {token}')
+                resp = client.delete(f'/admin/users/{target_id}')
+                results.append(resp.status_code)
+            finally:
+                connections.close_all()
+
+        with patch.object(admin_views, '_lock_admins_and_target_user', side_effect=synchronized_lock_helper):
+            t1 = threading.Thread(target=worker, args=(token1, self.admin1.user_id))
+            t2 = threading.Thread(target=worker, args=(token2, self.admin2.user_id))
+            t1.start()
+            t2.start()
+            t1.join(timeout=15)
+            t2.join(timeout=15)
+            self.assertFalse(t1.is_alive())
+            self.assertFalse(t2.is_alive())
+
+        self.assertEqual(len(results), 2)
+        self.assertEqual(results.count(204), 1, f"Expected exactly 1 self-deletion success, got {results}")
+        self.assertEqual(results.count(400), 1, f"Expected exactly 1 last-admin 400 rejection, got {results}")
+        self.assertEqual(User.objects.filter(role=UserRole.ADMIN, is_active=True).count(), 1)
+
+    def test_forced_postgresql_row_lock_wait_verified_via_pg_locks(self):
+        import time
+        from django.db import connection, transaction
+        from apps.admin_api import views as admin_views
+
+        user_c = User.objects.create_user(email='con_lock_user@example.com', password='StrongPass!2026', name='Lock User')
+        token1 = self._get_token('con_adm1@example.com')
+
+        worker_entered_lock = threading.Event()
+        worker_pid_holder = []
+        worker_results = []
+        orig_lock_helper = admin_views._lock_admins_and_target_user
+
+        def instrumented_lock_helper(actor_id, target_uid):
+            with connection.cursor() as cur:
+                cur.execute("SELECT pg_backend_pid()")
+                worker_pid_holder.append(cur.fetchone()[0])
+            worker_entered_lock.set()
+            return orig_lock_helper(actor_id, target_uid)
+
+        def worker():
+            try:
+                client = APIClient()
+                client.credentials(HTTP_AUTHORIZATION=f'Bearer {token1}')
+                resp = client.put(f'/admin/users/{user_c.user_id}/role', {'role': 'ADMIN'}, format='json')
+                worker_results.append(resp.status_code)
+            finally:
+                connections.close_all()
+
+        t_worker = None
+        lock_wait_observed = None
+        with patch.object(admin_views, '_lock_admins_and_target_user', side_effect=instrumented_lock_helper):
+            try:
+                with transaction.atomic():
+                    # Lock all active ADMIN rows on the main connection in deterministic order
+                    list(
+                        User.objects.select_for_update()
+                        .filter(role=UserRole.ADMIN, is_active=True)
+                        .order_by('user_id')
+                    )
+
+                    t_worker = threading.Thread(target=worker)
+                    t_worker.start()
+
+                    self.assertTrue(worker_entered_lock.wait(timeout=10), 'Worker did not reach lock helper in time')
+                    self.assertEqual(len(worker_pid_holder), 1)
+                    worker_pid = worker_pid_holder[0]
+
+                    deadline = time.monotonic() + 5.0
+                    with connection.cursor() as cur:
+                        while time.monotonic() < deadline:
+                            cur.execute(
+                                """
+                                SELECT a.wait_event_type, a.wait_event, a.state, l.locktype, l.mode, l.granted
+                                FROM pg_stat_activity a
+                                JOIN pg_locks l ON l.pid = a.pid
+                                WHERE a.pid = %s AND NOT l.granted
+                                """,
+                                [worker_pid],
+                            )
+                            row = cur.fetchone()
+                            if row is not None and row[0] == 'Lock':
+                                lock_wait_observed = row
+                                break
+                            time.sleep(0.05)
+            finally:
+                if t_worker is not None:
+                    t_worker.join(timeout=10)
+                    self.assertFalse(t_worker.is_alive())
+
+        self.assertIsNotNone(lock_wait_observed, 'PostgreSQL did not report an ungranted Lock wait for the worker PID')
+        self.assertEqual(lock_wait_observed[0], 'Lock')
+        self.assertFalse(lock_wait_observed[5])
+        self.assertEqual(worker_results, [200])
+        user_c.refresh_from_db()
+        self.assertEqual(user_c.role, UserRole.ADMIN)

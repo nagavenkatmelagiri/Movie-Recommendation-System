@@ -9,7 +9,16 @@ target/
 
 # Backend data and ML module
 springboot-backend/database/
-ml-recommendation/
+ml-recommendation/dataset/
+ml-recommendation/notebooks/
+ml-recommendation/.pytest_cache/
+ml-recommendation/.env
+ml-recommendation/.env.*
+!ml-recommendation/.env.example
+ml-recommendation/*.pkl
+ml-recommendation/*.joblib
+ml-recommendation/*.h5
+ml-recommendation/*.pt
 
 # Python artifacts
 __pycache__/

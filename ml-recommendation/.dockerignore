@@ -1,0 +1,32 @@
+# Environment & secrets
+.env
+.env.*
+
+# Datasets & notebooks
+dataset/
+notebooks/
+
+# Python & test caches
+__pycache__/
+**/__pycache__/
+.pytest_cache/
+*.pyc
+*.pyo
+*.pyd
+tests/
+
+# Virtual environments & VCS
+.git/
+.venv/
+venv/
+
+# Temporary files & generated model artifacts
+*.tmp
+*.log
+*.pkl
+*.joblib
+*.h5
+*.pt
+*.onnx
+*.safetensors
+*.bin

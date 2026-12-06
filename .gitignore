@@ -15,10 +15,13 @@ ml-recommendation/.pytest_cache/
 ml-recommendation/.env
 ml-recommendation/.env.*
 !ml-recommendation/.env.example
-ml-recommendation/*.pkl
-ml-recommendation/*.joblib
-ml-recommendation/*.h5
-ml-recommendation/*.pt
+ml-recommendation/**/*.pkl
+ml-recommendation/**/*.joblib
+ml-recommendation/**/*.h5
+ml-recommendation/**/*.pt
+ml-recommendation/**/*.onnx
+ml-recommendation/**/*.safetensors
+ml-recommendation/**/*.bin
 
 # Python artifacts
 __pycache__/

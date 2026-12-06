@@ -3,9 +3,10 @@ from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.db.models import Avg, Count, FloatField, IntegerField, OuterRef, Q, Subquery, Value
 from django.db.models.functions import Coalesce
+from django.http import Http404
 from django.shortcuts import get_object_or_404
 from rest_framework import status
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -26,19 +27,30 @@ from apps.watchlist.serializers import WatchlistDtoSerializer
 User = get_user_model()
 
 
-def _lock_admins_and_target_user(uid):
+def _lock_admins_and_target_user(actor_id, target_uid):
     """
-    Lock all active ADMIN rows in deterministic user_id ascending order before
-    locking the target user row. Must be called inside transaction.atomic().
-    Using this consistent lock order across all admin role updates (promotions
-    and demotions) and deletions prevents concurrent race conditions and deadlocks.
+    Lock all active ADMIN rows in deterministic user_id ascending order, then
+    lock the actor and target user rows in deterministic user_id ascending order.
+    Revalidates the requesting administrator's current DB state (exists,
+    is_active=True, role == ADMIN) inside transaction.atomic() to prevent
+    stale-role authorization races.
     """
     active_admins = list(
         User.objects.select_for_update()
         .filter(role=UserRole.ADMIN, is_active=True)
         .order_by('user_id')
     )
-    target_user = get_object_or_404(User.objects.select_for_update(), user_id=uid)
+    lock_ids = sorted({int(actor_id), int(target_uid)})
+    locked_users = {
+        u.user_id: u
+        for u in User.objects.select_for_update().filter(user_id__in=lock_ids).order_by('user_id')
+    }
+    actor = locked_users.get(int(actor_id))
+    if actor is None or not actor.is_active or actor.role != UserRole.ADMIN:
+        raise PermissionDenied('Administrator privileges have been revoked.')
+    target_user = locked_users.get(int(target_uid))
+    if target_user is None:
+        raise Http404('No User matches the given query.')
     return active_admins, target_user
 
 
@@ -158,7 +170,7 @@ class AdminUserDetailView(APIView):
     def delete(self, request, user_id):
         uid = int(user_id)
         with transaction.atomic():
-            active_admins, target_user = _lock_admins_and_target_user(uid)
+            active_admins, target_user = _lock_admins_and_target_user(request.user.user_id, uid)
             if target_user.role == UserRole.ADMIN and target_user.is_active and len(active_admins) <= 1:
                 raise ValidationError({'detail': 'Cannot delete the last active administrator.'})
             target_user.delete()
@@ -175,7 +187,7 @@ class AdminUserRoleUpdateView(APIView):
         new_role = serializer.validated_data['role']
 
         with transaction.atomic():
-            active_admins, target_user = _lock_admins_and_target_user(uid)
+            active_admins, target_user = _lock_admins_and_target_user(request.user.user_id, uid)
             if (
                 target_user.role == UserRole.ADMIN
                 and new_role != UserRole.ADMIN

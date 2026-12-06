@@ -1,4 +1,5 @@
 import threading
+from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.db import connections
@@ -203,4 +204,53 @@ class AdminConcurrencyTests(TransactionTestCase):
         self.assertEqual(len(results), 2)
         self.assertEqual(results.count(204), 1, f"Expected exactly 1 deletion, got {results}")
         self.assertTrue(any(code in (400, 401, 403) for code in results), f"Expected rejection, got {results}")
+        self.assertGreaterEqual(User.objects.filter(role=UserRole.ADMIN, is_active=True).count(), 1)
+
+    def test_stale_actor_demoted_mid_flight_is_rejected_with_403(self):
+        from apps.admin_api import views as admin_views
+
+        user_c = User.objects.create_user(email='con_userc@example.com', password='StrongPass!2026', name='User C')
+        token_a = self._get_token('con_adm1@example.com')
+        token_b = self._get_token('con_adm2@example.com')
+
+        b_entered_lock = threading.Event()
+        b_proceed = threading.Event()
+        b_results = []
+        orig_lock_helper = admin_views._lock_admins_and_target_user
+
+        def coordinated_lock_helper(actor_id, target_uid):
+            # Pause only Admin B's request targeting User C after initial DRF auth/permission passed
+            if int(actor_id) == self.admin2.user_id and int(target_uid) == user_c.user_id:
+                b_entered_lock.set()
+                b_proceed.wait(timeout=10)
+            return orig_lock_helper(actor_id, target_uid)
+
+        def worker_b():
+            try:
+                client_b = APIClient()
+                client_b.credentials(HTTP_AUTHORIZATION=f'Bearer {token_b}')
+                resp = client_b.put(f'/admin/users/{user_c.user_id}/role', {'role': 'ADMIN'}, format='json')
+                b_results.append(resp.status_code)
+            finally:
+                connections.close_all()
+
+        with patch.object(admin_views, '_lock_admins_and_target_user', side_effect=coordinated_lock_helper):
+            t_b = threading.Thread(target=worker_b)
+            t_b.start()
+
+            self.assertTrue(b_entered_lock.wait(timeout=10), 'Admin B request did not reach lock helper in time')
+
+            # Admin A demotes Admin B via a separate API request/connection before B acquires locks
+            client_a = APIClient()
+            client_a.credentials(HTTP_AUTHORIZATION=f'Bearer {token_a}')
+            demote_resp = client_a.put(f'/admin/users/{self.admin2.user_id}/role', {'role': 'USER'}, format='json')
+            self.assertEqual(demote_resp.status_code, 200)
+
+            b_proceed.set()
+            t_b.join(timeout=10)
+            self.assertFalse(t_b.is_alive())
+
+        self.assertEqual(b_results, [403])
+        user_c.refresh_from_db()
+        self.assertEqual(user_c.role, UserRole.USER)
         self.assertGreaterEqual(User.objects.filter(role=UserRole.ADMIN, is_active=True).count(), 1)

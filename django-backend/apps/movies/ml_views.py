@@ -11,9 +11,10 @@ from apps.movies.ml_client import (
     MLServiceUnavailableError,
     ai_recommend,
     enrich_ml_recommendations,
-    get_recommendations,
+    get_profile_recommendations,
     search_movies,
 )
+from apps.ratings.models import Rating
 
 
 def _map_ml_error_response(exc: Exception) -> Response:
@@ -69,8 +70,26 @@ class MLUserRecommendationsView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
+        ratings_qs = (
+            Rating.objects.filter(
+                user_id=parsed_user_id,
+                movie__movielens_id__isnull=False,
+                movie__movielens_id__gt=0,
+                score__gte=1,
+                score__lte=5,
+            )
+            .select_related('movie')
+            .order_by('movie__movielens_id')[:1000]
+        )
+        ratings_payload = [
+            {'movieId': r.movie.movielens_id, 'rating': float(r.score)}
+            for r in ratings_qs
+        ]
+        if not ratings_payload:
+            return Response([], status=status.HTTP_200_OK)
+
         try:
-            ml_items = get_recommendations(parsed_user_id)
+            ml_items = get_profile_recommendations(ratings_payload)
         except (
             MLServiceConfigError,
             MLServiceTimeoutError,

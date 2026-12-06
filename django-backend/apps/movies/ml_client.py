@@ -8,7 +8,7 @@ import urllib.request
 from typing import Any
 
 from django.conf import settings
-from django.db.models import Avg, Count, FloatField, Q, Value
+from django.db.models import Avg, Count, FloatField, Value
 from django.db.models.functions import Coalesce, Round
 
 from apps.movies.models import Movie
@@ -183,7 +183,21 @@ def _request_json(
 
 
 def get_recommendations(user_id: int) -> list[dict[str, Any]]:
+    """Legacy MovieLens dataset user recommendation endpoint."""
     return _request_json('GET', f'/recommend/{int(user_id)}', category='ml.recommend')
+
+
+def get_profile_recommendations(
+    ratings_payload: list[dict[str, Any]],
+    top_n: int = 10,
+) -> list[dict[str, Any]]:
+    """Request personalized recommendations using the user's real MovieLens-linked ratings."""
+    return _request_json(
+        'POST',
+        '/recommend/profile',
+        category='ml.recommend_profile',
+        json_body={'ratings': ratings_payload, 'top_n': int(top_n)},
+    )
 
 
 def search_movies(query: str, limit: int = 30) -> list[dict[str, Any]]:
@@ -206,8 +220,9 @@ def ai_recommend(prompt: str, top_n: int = 8) -> list[dict[str, Any]]:
 
 def enrich_ml_recommendations(ml_items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """
-    Resolve ML movieId values against Django's Movie table in a single bulk query,
-    preserving FastAPI's ranking order and discarding unknown or deleted movie IDs.
+    Resolve ML MovieLens movieId values strictly against Django's Movie.movielens_id
+    in a single bulk query, preserving FastAPI's ranking order and discarding unknown
+    or deleted MovieLens IDs (never falling back to Django primary key movie_id).
     """
     if not ml_items:
         return []
@@ -222,22 +237,21 @@ def enrich_ml_recommendations(ml_items: list[dict[str, Any]]) -> list[dict[str, 
             ),
             rating_count=Count('ratings'),
         )
-        .filter(Q(movielens_id__in=ml_ids) | Q(movie_id__in=ml_ids))
+        .filter(movielens_id__in=ml_ids)
     )
 
-    by_movielens: dict[int, Movie] = {}
-    by_pk: dict[int, Movie] = {}
-    for movie in movies_qs:
-        if movie.movielens_id is not None:
-            by_movielens[movie.movielens_id] = movie
-        by_pk[movie.movie_id] = movie
+    by_movielens: dict[int, Movie] = {
+        movie.movielens_id: movie
+        for movie in movies_qs
+        if movie.movielens_id is not None
+    }
 
     enriched: list[dict[str, Any]] = []
     seen_movie_ids: set[int] = set()
 
     for item in ml_items:
         ml_id = item['movieId']
-        movie = by_movielens.get(ml_id) or by_pk.get(ml_id)
+        movie = by_movielens.get(ml_id)
         if movie is None or movie.movie_id in seen_movie_ids:
             continue
 

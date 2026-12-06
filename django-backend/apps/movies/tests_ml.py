@@ -12,10 +12,11 @@ from apps.accounts.models import User
 from apps.movies.ml_client import (
     _validate_ml_items,
     ai_recommend,
-    get_recommendations,
+    get_profile_recommendations,
     search_movies,
 )
 from apps.movies.models import Movie
+from apps.ratings.models import Rating
 
 TEST_ML_BASE_URL = 'http://127.0.0.1:8001'
 TEST_ML_SECRET = 'super-secret-internal-ml-key-do-not-leak'
@@ -72,6 +73,14 @@ class DjangoMLIntegrationTests(APITestCase):
             release_year=1982,
             movielens_id=202,
         )
+        self.movie_no_ml = Movie.objects.create(
+            title='Local Only Movie (2024)',
+            genre='Drama',
+            release_year=2024,
+            movielens_id=None,
+        )
+        # Give self.user a real MovieLens-linked rating
+        Rating.objects.create(user=self.user, movie=self.movie_1, score=5)
 
     def _auth_as(self, email: str):
         resp = self.client.post('/auth/login', {'email': email, 'password': 'StrongPass!2026'}, format='json')
@@ -93,16 +102,18 @@ class DjangoMLIntegrationTests(APITestCase):
         # Invalid user ID rejected
         self.assertEqual(self.client.get('/ml/0').status_code, 400)
 
-        # Own user ID succeeds and sends X-ML-Service-Key
+        # Own user ID sends real rating profile to POST /recommend/profile with X-ML-Service-Key
         upstream_payload = [
             {'movieId': 202, 'title': 'Blade Runner (1982)', 'genres': ['Sci-Fi', 'Thriller'], 'releaseYear': 1982, 'averageRating': 4.5},
             {'movieId': 101, 'title': 'Toy Story (1995)', 'genres': ['Animation'], 'releaseYear': 1995, 'averageRating': 4.2},
         ]
         captured_headers = {}
+        captured_body = {}
 
         def fake_urlopen(req, timeout=None):
             captured_headers.update(dict(req.header_items()))
-            self.assertEqual(req.full_url, f'{TEST_ML_BASE_URL}/recommend/{self.user.user_id}')
+            captured_body.update(json.loads(req.data.decode('utf-8')))
+            self.assertEqual(req.full_url, f'{TEST_ML_BASE_URL}/recommend/profile')
             self.assertEqual(timeout, 3.0)
             return _FakeHTTPResponse(json.dumps(upstream_payload).encode('utf-8'))
 
@@ -111,17 +122,92 @@ class DjangoMLIntegrationTests(APITestCase):
 
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(captured_headers.get('X-ml-service-key'), TEST_ML_SECRET)
+        self.assertEqual(captured_body['ratings'], [{'movieId': 101, 'rating': 5.0}])
         # Preserves FastAPI order (202 -> movie_2 first, 101 -> movie_1 second) and uses Django movieId
         self.assertEqual([m['movieId'] for m in resp.data], [self.movie_2.movie_id, self.movie_1.movie_id])
         self.assertEqual(resp.data[1]['posterUrl'], '/toy.jpg')
         self.assertNotIn(TEST_ML_SECRET, json.dumps(resp.data))
 
         # Admin can access another user's recommendations
+        Rating.objects.create(user=self.other_user, movie=self.movie_2, score=4)
         self._auth_as('ml_admin@example.com')
         with patch('apps.movies.ml_client.urllib.request.urlopen', return_value=_FakeHTTPResponse(b'[]')):
-            admin_resp = self.client.get(f'/api/ml/{self.user.user_id}/')
+            admin_resp = self.client.get(f'/api/ml/{self.other_user.user_id}/')
         self.assertEqual(admin_resp.status_code, 200)
         self.assertEqual(admin_resp.data, [])
+
+    def test_user_without_movielens_ratings_returns_empty_without_guessing_user_id(self):
+        # other_user has only a non-MovieLens rating; must return [] without calling /recommend/{user_id}
+        Rating.objects.create(user=self.other_user, movie=self.movie_no_ml, score=5)
+        self._auth_as('ml_other@example.com')
+        with patch('apps.movies.ml_client.urllib.request.urlopen') as mock_open:
+            resp = self.client.get(f'/ml/{self.other_user.user_id}')
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.data, [])
+        mock_open.assert_not_called()
+
+    def test_different_users_produce_different_profile_payloads_not_numeric_id_collision(self):
+        # User A rated movie_1 (movielens_id=101, score=5) and non-MovieLens movie_no_ml (excluded)
+        Rating.objects.create(user=self.user, movie=self.movie_no_ml, score=3)
+        # User B rated movie_2 (movielens_id=202, score=2)
+        Rating.objects.create(user=self.other_user, movie=self.movie_2, score=2)
+
+        sent_payloads = []
+
+        def fake_urlopen(req, timeout=None):
+            self.assertEqual(req.full_url, f'{TEST_ML_BASE_URL}/recommend/profile')
+            sent_payloads.append(json.loads(req.data.decode('utf-8')))
+            return _FakeHTTPResponse(b'[]')
+
+        with patch('apps.movies.ml_client.urllib.request.urlopen', side_effect=fake_urlopen):
+            self._auth_as('ml_user@example.com')
+            self.assertEqual(self.client.get(f'/ml/{self.user.user_id}').status_code, 200)
+
+            self._auth_as('ml_other@example.com')
+            self.assertEqual(self.client.get(f'/ml/{self.other_user.user_id}').status_code, 200)
+
+        self.assertEqual(len(sent_payloads), 2)
+        self.assertEqual(sent_payloads[0]['ratings'], [{'movieId': 101, 'rating': 5.0}])
+        self.assertEqual(sent_payloads[1]['ratings'], [{'movieId': 202, 'rating': 2.0}])
+        self.assertNotEqual(sent_payloads[0], sent_payloads[1])
+
+    def test_strict_movielens_id_namespace_never_falls_back_to_django_pk(self):
+        # D2 regression test:
+        # Movie A with PK 42 and movielens_id 900
+        # Movie B with PK 43 and movielens_id 901
+        movie_a = Movie.objects.create(
+            movie_id=42,
+            title='Movie A',
+            genre='Drama',
+            release_year=2000,
+            movielens_id=900,
+        )
+        movie_b = Movie.objects.create(
+            movie_id=43,
+            title='Movie B',
+            genre='Comedy',
+            release_year=2001,
+            movielens_id=901,
+        )
+        self._auth_as('ml_user@example.com')
+
+        # Upstream returns movieId=42 (no Movie has movielens_id=42) -> must NOT return movie_a!
+        with patch(
+            'apps.movies.ml_client.urllib.request.urlopen',
+            return_value=_FakeHTTPResponse(json.dumps([{'movieId': 42}]).encode('utf-8')),
+        ):
+            resp_pk_collision = self.client.get(f'/ml/{self.user.user_id}')
+        self.assertEqual(resp_pk_collision.status_code, 200)
+        self.assertEqual(resp_pk_collision.data, [])
+
+        # Upstream returns valid MovieLens IDs 901, 900 -> resolves strictly in order [movie_b, movie_a]
+        with patch(
+            'apps.movies.ml_client.urllib.request.urlopen',
+            return_value=_FakeHTTPResponse(json.dumps([{'movieId': 901}, {'movieId': 900}, {'movieId': 901}]).encode('utf-8')),
+        ):
+            resp_valid = self.client.get(f'/ml/{self.user.user_id}')
+        self.assertEqual(resp_valid.status_code, 200)
+        self.assertEqual([m['movieId'] for m in resp_valid.data], [movie_b.movie_id, movie_a.movie_id])
 
     def test_unknown_and_deleted_movie_ids_filtered_safely_in_bulk(self):
         self._auth_as('ml_user@example.com')
@@ -133,7 +219,7 @@ class DjangoMLIntegrationTests(APITestCase):
             'apps.movies.ml_client.urllib.request.urlopen',
             return_value=_FakeHTTPResponse(json.dumps(upstream_payload).encode('utf-8')),
         ):
-            with self.assertNumQueries(2):  # auth user + single bulk movies query (no N+1)
+            with self.assertNumQueries(3):  # auth user + ratings profile query + single bulk movies query
                 resp = self.client.get(f'/ml/{self.user.user_id}')
 
         self.assertEqual(resp.status_code, 200)
@@ -183,7 +269,7 @@ class DjangoMLIntegrationTests(APITestCase):
                 'releaseYear': 1982,
                 'averageRating': 4.5,
                 'matchScore': 96,
-                'rationale': 'Matches your vibe: "sci-fi"',
+                'rationale': 'Matches prompt keywords (TF-IDF): "sci-fi"',
             }
         ]
 
@@ -204,14 +290,13 @@ class DjangoMLIntegrationTests(APITestCase):
         self.assertEqual(len(resp.data), 1)
         self.assertEqual(resp.data[0]['movieId'], self.movie_2.movie_id)
         self.assertEqual(resp.data[0]['matchScore'], 96)
-        self.assertEqual(resp.data[0]['rationale'], 'Matches your vibe: "sci-fi"')
+        self.assertEqual(resp.data[0]['rationale'], 'Matches prompt keywords (TF-IDF): "sci-fi"')
 
     def test_upstream_failure_mappings_and_no_secret_leakage(self):
         self._auth_as('ml_user@example.com')
 
-        # 1. Upstream 4xx -> 502
         http_400 = urllib.error.HTTPError(
-            url=f'{TEST_ML_BASE_URL}/recommend/1',
+            url=f'{TEST_ML_BASE_URL}/recommend/profile',
             code=401,
             msg='Unauthorized',
             hdrs={},
@@ -223,9 +308,8 @@ class DjangoMLIntegrationTests(APITestCase):
         self.assertNotIn(TEST_ML_SECRET, json.dumps(resp.data))
         self.assertNotIn(TEST_ML_BASE_URL, json.dumps(resp.data))
 
-        # 2. Upstream 5xx -> 503
         http_503 = urllib.error.HTTPError(
-            url=f'{TEST_ML_BASE_URL}/recommend/1',
+            url=f'{TEST_ML_BASE_URL}/recommend/profile',
             code=503,
             msg='Service Unavailable',
             hdrs={},
@@ -236,22 +320,18 @@ class DjangoMLIntegrationTests(APITestCase):
         self.assertEqual(resp.status_code, 503)
         self.assertNotIn('/internal/path', json.dumps(resp.data))
 
-        # 3. Connection failure -> 503
         with patch('apps.movies.ml_client.urllib.request.urlopen', side_effect=urllib.error.URLError('Connection refused')):
             resp = self.client.get(f'/ml/{self.user.user_id}')
         self.assertEqual(resp.status_code, 503)
 
-        # 4. Timeout -> 504
         with patch('apps.movies.ml_client.urllib.request.urlopen', side_effect=socket.timeout('timed out')):
             resp = self.client.get(f'/ml/{self.user.user_id}')
         self.assertEqual(resp.status_code, 504)
 
-        # 5. Invalid JSON -> 502
         with patch('apps.movies.ml_client.urllib.request.urlopen', return_value=_FakeHTTPResponse(b'not-json')):
             resp = self.client.get(f'/ml/{self.user.user_id}')
         self.assertEqual(resp.status_code, 502)
 
-        # 6. Invalid schema -> 502
         with patch(
             'apps.movies.ml_client.urllib.request.urlopen',
             return_value=_FakeHTTPResponse(json.dumps([{'movieId': True}]).encode('utf-8')),
@@ -266,7 +346,6 @@ class DjangoMLIntegrationTests(APITestCase):
         self.assertEqual(resp.status_code, 503)
 
     def test_client_fastapi_schema_contract_compatibility(self):
-        # Verify _validate_ml_items accepts exact FastAPI output shapes from hybrid_recommend, search_movies, recommend_by_prompt
         fastapi_recommend_sample = [
             {'movieId': 1, 'title': 'Toy Story (1995)', 'genres': ['Animation'], 'releaseYear': 1995, 'averageRating': 4.1}
         ]
@@ -278,19 +357,18 @@ class DjangoMLIntegrationTests(APITestCase):
                 'releaseYear': 1982,
                 'averageRating': 4.5,
                 'matchScore': 95,
-                'rationale': 'Matches your vibe: "sci-fi"',
+                'rationale': 'Matches prompt keywords (TF-IDF): "sci-fi"',
             }
         ]
         self.assertEqual(_validate_ml_items(fastapi_recommend_sample), [{'movieId': 1}])
         self.assertEqual(
             _validate_ml_items(fastapi_ai_sample),
-            [{'movieId': 2, 'matchScore': 95, 'rationale': 'Matches your vibe: "sci-fi"'}],
+            [{'movieId': 2, 'matchScore': 95, 'rationale': 'Matches prompt keywords (TF-IDF): "sci-fi"'}],
         )
 
-        # Verify client functions call expected FastAPI paths
         with patch('apps.movies.ml_client.urllib.request.urlopen', return_value=_FakeHTTPResponse(b'[]')) as mock_open:
-            self.assertEqual(get_recommendations(7), [])
-            self.assertTrue(mock_open.call_args[0][0].full_url.endswith('/recommend/7'))
+            self.assertEqual(get_profile_recommendations([{'movieId': 101, 'rating': 5.0}], top_n=10), [])
+            self.assertTrue(mock_open.call_args[0][0].full_url.endswith('/recommend/profile'))
 
             self.assertEqual(search_movies('heat', limit=15), [])
             self.assertIn('/search?q=heat&limit=15', mock_open.call_args[0][0].full_url)

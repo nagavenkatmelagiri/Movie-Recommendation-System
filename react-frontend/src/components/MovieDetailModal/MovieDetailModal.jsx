@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from "react";
-import axios from "axios";
 import { getFallbackPoster, fetchMovieMetadata, getVerifiedPosterUrl } from "../../services/tmdbService";
 import StarRating from "../Common/StarRating";
-import { API_BASE_URL } from "../../services/apiConfig";
+import { extractApiErrorMessage } from "../../services/apiConfig";
+import { getUserMovieRating, submitRating } from "../../services/ratingService";
+import { upsertWatchlist } from "../../services/watchlistService";
 
 export default function MovieDetailModal({
   movie,
@@ -22,22 +23,24 @@ export default function MovieDetailModal({
   const [showTrailer, setShowTrailer] = useState(false);
   const [imgError, setImgError] = useState(false);
 
+  const [saveError, setSaveError] = useState("");
+
   useEffect(() => {
     if (!movie) return;
     let isMounted = true;
     setLoadingMeta(true);
     setShowTrailer(false);
     setImgError(false);
+    setSaveError("");
 
     // Fetch existing user rating & review if available
-    const normalizedUserId = Number(userId) || 1;
-    if (movie.movieId) {
-      axios
-        .get(`${API_BASE_URL}/ratings/user/${normalizedUserId}/movie/${movie.movieId}`)
-        .then((res) => {
-          if (isMounted && res.data) {
-            if (res.data.score) setMyRating(res.data.score);
-            if (res.data.reviewText) setNotes(res.data.reviewText);
+    const normalizedUserId = Number(userId) || 0;
+    if (movie.movieId && normalizedUserId > 0) {
+      getUserMovieRating(normalizedUserId, movie.movieId)
+        .then((data) => {
+          if (isMounted && data) {
+            if (data.score) setMyRating(data.score);
+            if (data.reviewText) setNotes(data.reviewText);
           }
         })
         .catch(() => {});
@@ -74,48 +77,48 @@ export default function MovieDetailModal({
   };
 
   const handleSaveToWatchlist = async () => {
-    const normalizedUserId = Number(userId) || 1;
-    const movieId = Number(movie?.movieId) || 1;
-
-    const watchlistPayload = {
-      userId: normalizedUserId,
-      movieId: movieId,
-      status: selectedStatus,
-      notes: notes,
-      userRating: myRating,
-    };
-
-    const ratingPayload = {
-      user: { userId: normalizedUserId },
-      movie: { movieId: movieId, title: movie.title, genre: Array.isArray(movie.genres) ? movie.genres.join("|") : (movie.genre || "Drama") },
-      score: myRating > 0 ? myRating : 5,
-      reviewText: notes,
-    };
+    const movieId = Number(movie?.movieId);
+    if (!movieId) return;
+    setSaveError("");
 
     try {
-      await Promise.all([
-        axios.post(`${API_BASE_URL}/watchlist`, watchlistPayload).catch(() => {}),
-        axios.post(`${API_BASE_URL}/ratings`, ratingPayload).catch(() => {}),
-      ]);
+      const requests = [
+        upsertWatchlist({
+          movieId,
+          status: selectedStatus,
+          notes,
+          userRating: myRating,
+        }),
+      ];
+      if (myRating >= 1 && myRating <= 5) {
+        requests.push(
+          submitRating({
+            movieId,
+            score: myRating,
+            reviewText: notes,
+          })
+        );
+      }
+      await Promise.all(requests);
+
+      if (onWatchlistAdded) {
+        onWatchlistAdded({
+          ...movie,
+          status: selectedStatus,
+          notes,
+          userRating: myRating,
+        });
+      }
+
+      if (onSaveRating && myRating > 0) {
+        onSaveRating(movie.movieId, myRating);
+      }
+
+      setIsSaved(true);
+      setTimeout(() => setIsSaved(false), 2500);
     } catch (err) {
-      console.warn("Save rating/watchlist error:", err);
+      setSaveError(extractApiErrorMessage(err, "Failed to save watchlist or rating."));
     }
-
-    if (onWatchlistAdded) {
-      onWatchlistAdded({
-        ...movie,
-        status: selectedStatus,
-        notes,
-        userRating: myRating,
-      });
-    }
-
-    if (onSaveRating && myRating > 0) {
-      onSaveRating(movie.movieId, myRating);
-    }
-
-    setIsSaved(true);
-    setTimeout(() => setIsSaved(false), 2500);
   };
 
   return (
@@ -264,6 +267,8 @@ export default function MovieDetailModal({
                   rows="2"
                 />
               </div>
+
+              {saveError && <div className="auth-alert-message">{saveError}</div>}
 
               <button className="primary-glow-btn add-watchlist-btn" onClick={handleSaveToWatchlist}>
                 {isSaved ? "✓ Saved to Watchlist!" : "💾 Save Status & Notes"}

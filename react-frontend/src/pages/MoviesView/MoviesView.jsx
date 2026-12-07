@@ -1,8 +1,7 @@
 import React, { useEffect, useState } from "react";
-import axios from "axios";
 import MovieDetailModal from "../../components/MovieDetailModal/MovieDetailModal";
 import { getFallbackPoster, getVerifiedPosterUrl } from "../../services/tmdbService";
-import { API_BASE_URL } from "../../services/apiConfig";
+import { getMovies } from "../../services/movieService";
 
 const ALL_GENRES = [
   "All",
@@ -42,10 +41,9 @@ export default function MoviesView({
 
   useEffect(() => {
     setLoading(true);
-    axios
-      .get(`${API_BASE_URL}/movies`)
-      .then((res) => {
-        setMovies(Array.isArray(res.data) ? res.data : []);
+    getMovies()
+      .then((list) => {
+        setMovies(list);
         setLoading(false);
       })
       .catch(() => {

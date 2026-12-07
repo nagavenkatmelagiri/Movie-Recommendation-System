@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from "react";
-import axios from "axios";
 import MovieDetailModal from "../../components/MovieDetailModal/MovieDetailModal";
 import { getFallbackPoster, getVerifiedPosterUrl } from "../../services/tmdbService";
-import { API_BASE_URL } from "../../services/apiConfig";
+import { extractApiErrorMessage } from "../../services/apiConfig";
+import { getWatchlist, removeFromWatchlist } from "../../services/watchlistService";
 
 const STATUS_TABS = [
   { id: "ALL", label: "📋 All Watchlist", icon: "📑" },
@@ -24,26 +24,25 @@ export default function WatchlistView({
   const [selectedMovie, setSelectedMovie] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  const normalizedUserId = Number(userId) || 1;
+  const [errorMsg, setErrorMsg] = useState("");
+  const normalizedUserId = Number(userId) || 0;
 
   const fetchWatchlist = () => {
+    if (!normalizedUserId) {
+      setMovies([]);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
-    axios
-      .get(`${API_BASE_URL}/watchlist/${normalizedUserId}`)
-      .then((res) => {
-        const rawList = Array.isArray(res.data) ? res.data : [];
+    setErrorMsg("");
+    getWatchlist(normalizedUserId)
+      .then((rawList) => {
         setMovies(rawList);
         setLoading(false);
       })
-      .catch(() => {
-        // LocalStorage fallback cache
-        try {
-          const cached = localStorage.getItem(`watchlist-cache-${normalizedUserId}`);
-          const parsed = JSON.parse(cached || "[]");
-          setMovies(Array.isArray(parsed) ? parsed : []);
-        } catch {
-          setMovies([]);
-        }
+      .catch((err) => {
+        setErrorMsg(extractApiErrorMessage(err, "Unable to load watchlist."));
+        setMovies([]);
         setLoading(false);
       });
   };
@@ -54,16 +53,15 @@ export default function WatchlistView({
 
   const handleRemove = async (movie) => {
     const movieId = Number(movie?.movieId);
-    if (!movieId) return;
+    if (!movieId || !normalizedUserId) return;
 
     try {
-      await axios.delete(`${API_BASE_URL}/watchlist/${normalizedUserId}/${movieId}`);
-    } catch (e) {
-      // Continue
+      await removeFromWatchlist(normalizedUserId, movieId);
+      setMovies((prev) => prev.filter((m) => m.movieId !== movieId));
+      if (onWatchlistRemoved) onWatchlistRemoved(movie);
+    } catch (err) {
+      setErrorMsg(extractApiErrorMessage(err, "Failed to remove movie from watchlist."));
     }
-
-    setMovies((prev) => prev.filter((m) => m.movieId !== movieId));
-    if (onWatchlistRemoved) onWatchlistRemoved(movie);
   };
 
   const filteredList = movies.filter((m) => {
@@ -128,6 +126,7 @@ export default function WatchlistView({
       </div>
 
       {/* Movie Grid */}
+      {errorMsg && <div className="auth-alert-message">{errorMsg}</div>}
       {loading ? (
         <div className="loading-spinner-box">
           <p>Loading your watchlist...</p>

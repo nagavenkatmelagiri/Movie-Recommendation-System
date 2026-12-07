@@ -55,9 +55,12 @@
 
 [DONE] ML integration (FastAPI `ml-recommendation` service hardened with lazy singleton model loading, `/health` & `/ready` probes, constant-time `X-ML-Service-Key` internal auth, input/output Pydantic validation, and `TestClient` suite; Django `apps/movies/ml_client.py` + `ml_views.py` proxy routes `/ml/{userId}`, `/ml/search`, `/ml/ai-recommend` with JWT ownership, bulk `Movie` enrichment, and `502`/`503`/`504` error mapping)
 
+## PHASE 8 - COMPLETE REACT FRONTEND INTEGRATION
+
+[DONE] React integration (Centralized `apiConfig.js` + `authStorage.js` session-scoped JWT storage, single-flight `401` refresh rotation, service modules for Auth/Movies/Ratings/Watchlist/Social/Chat/Admin/ML, removed Spring `8080` and `/users/email/` dependencies, removed hardcoded admin email bypass and fake guest token, verified live React -> Django -> FastAPI E2E)
+
 ## NOT YET MIGRATED
 
-[ ] React integration (Phase 8)
 [ ] Dataset changes
 [ ] Hugging Face
 [ ] Ollama

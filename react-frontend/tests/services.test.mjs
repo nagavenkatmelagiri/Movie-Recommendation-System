@@ -1,0 +1,320 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import axios from "axios";
+
+// Minimal Web Storage polyfill for Node.js test execution
+function createMemoryStorage() {
+  const store = new Map();
+  return {
+    getItem(k) {
+      return store.has(k) ? store.get(k) : null;
+    },
+    setItem(k, v) {
+      store.set(k, String(v));
+    },
+    removeItem(k) {
+      store.delete(k);
+    },
+    clear() {
+      store.clear();
+    },
+  };
+}
+
+globalThis.window = {
+  sessionStorage: createMemoryStorage(),
+  localStorage: createMemoryStorage(),
+};
+
+const {
+  api,
+  API_BASE_URL,
+  extractApiErrorMessage,
+  registerAuthHandlers,
+  resetRefreshStateForTests,
+} = await import("../src/services/apiConfig.js");
+const authStorage = await import("../src/services/authStorage.js");
+const authService = await import("../src/services/authService.js");
+const movieService = await import("../src/services/movieService.js");
+const ratingService = await import("../src/services/ratingService.js");
+const watchlistService = await import("../src/services/watchlistService.js");
+const socialService = await import("../src/services/socialService.js");
+const chatService = await import("../src/services/chatService.js");
+const adminService = await import("../src/services/adminService.js");
+const recommendationService = await import("../src/services/recommendationService.js");
+
+function makeAxiosResponse(config, status, data) {
+  return {
+    data,
+    status,
+    statusText: String(status),
+    headers: {},
+    config,
+  };
+}
+
+function makeAxiosError(config, status, data) {
+  const err = new Error(`Request failed with status code ${status}`);
+  err.config = config;
+  err.response = makeAxiosResponse(config, status, data);
+  err.isAxiosError = true;
+  return err;
+}
+
+function withMockAdapter(handler) {
+  const prevApiAdapter = api.defaults.adapter;
+  const prevGlobalAdapter = axios.defaults.adapter;
+  api.defaults.adapter = handler;
+  axios.defaults.adapter = handler;
+  return () => {
+    api.defaults.adapter = prevApiAdapter;
+    axios.defaults.adapter = prevGlobalAdapter;
+  };
+}
+
+test.beforeEach(() => {
+  globalThis.window.sessionStorage.clear();
+  globalThis.window.localStorage.clear();
+  registerAuthHandlers({});
+  resetRefreshStateForTests();
+});
+
+test("API_BASE_URL defaults to Django port 8000", () => {
+  assert.equal(API_BASE_URL, "http://localhost:8000");
+});
+
+test("Auth lifecycle: register, login, me, logout, and error extraction", async () => {
+  const calls = [];
+  const restore = withMockAdapter(async (config) => {
+    calls.push({ method: config.method, url: config.url, data: config.data, headers: config.headers });
+    if (config.url.endsWith("/auth/register")) {
+      const body = JSON.parse(config.data);
+      assert.equal(body.role, undefined);
+      return makeAxiosResponse(config, 201, { userId: 10, email: body.email, role: "USER" });
+    }
+    if (config.url.endsWith("/auth/login")) {
+      return makeAxiosResponse(config, 200, {
+        token: "access-1",
+        refreshToken: "refresh-1",
+        tokenType: "Bearer",
+        userId: 10,
+        name: "Jane",
+        email: "jane@example.com",
+        role: "USER",
+      });
+    }
+    if (config.url.endsWith("/auth/me")) {
+      assert.equal(config.headers.Authorization, "Bearer access-1");
+      return makeAxiosResponse(config, 200, { userId: 10, name: "Jane", email: "jane@example.com", role: "USER" });
+    }
+    if (config.url.endsWith("/auth/logout")) {
+      assert.equal(JSON.parse(config.data).refresh, "refresh-1");
+      return makeAxiosResponse(config, 200, { detail: "Logged out." });
+    }
+    throw makeAxiosError(config, 404, { detail: "Not found" });
+  });
+
+  try {
+    await authService.registerUser({ name: "Jane", email: "jane@example.com", password: "StrongPass!2026" });
+    const loginData = await authService.loginUser({ email: "jane@example.com", password: "StrongPass!2026" });
+    assert.equal(loginData.userId, 10);
+    assert.equal(authStorage.getAccessToken(), "access-1");
+    assert.equal(authStorage.getRefreshToken(), "refresh-1");
+    assert.equal(globalThis.window.localStorage.getItem("token"), null);
+
+    const me = await authService.fetchCurrentUser();
+    assert.equal(me.email, "jane@example.com");
+
+    await authService.logoutUser();
+    assert.equal(authStorage.getAccessToken(), "");
+    assert.equal(authStorage.getRefreshToken(), "");
+    assert.equal(authStorage.getStoredUser(), null);
+  } finally {
+    restore();
+  }
+});
+
+test("Simultaneous 401 responses trigger a single refresh rotation and replay each request once", async () => {
+  authStorage.setAuthSession({
+    token: "expired-access",
+    refreshToken: "valid-refresh",
+    userId: 1,
+    email: "u@example.com",
+    role: "USER",
+  });
+
+  let refreshCount = 0;
+  let moviesAttempts = 0;
+  let watchlistAttempts = 0;
+
+  const restore = withMockAdapter(async (config) => {
+    if (config.url.endsWith("/auth/refresh")) {
+      refreshCount += 1;
+      assert.equal(JSON.parse(config.data).refresh, "valid-refresh");
+      return makeAxiosResponse(config, 200, {
+        token: "fresh-access",
+        refreshToken: "rotated-refresh",
+      });
+    }
+    if (config.url.endsWith("/movies")) {
+      moviesAttempts += 1;
+      if (config.headers.Authorization === "Bearer expired-access") {
+        throw makeAxiosError(config, 401, { detail: "Token expired" });
+      }
+      assert.equal(config.headers.Authorization, "Bearer fresh-access");
+      return makeAxiosResponse(config, 200, []);
+    }
+    if (config.url.endsWith("/watchlist/1")) {
+      watchlistAttempts += 1;
+      if (config.headers.Authorization === "Bearer expired-access") {
+        throw makeAxiosError(config, 401, { detail: "Token expired" });
+      }
+      assert.equal(config.headers.Authorization, "Bearer fresh-access");
+      return makeAxiosResponse(config, 200, []);
+    }
+    throw makeAxiosError(config, 404, {});
+  });
+
+  try {
+    const [m, w] = await Promise.all([movieService.getMovies(), watchlistService.getWatchlist(1)]);
+    assert.deepEqual(m, []);
+    assert.deepEqual(w, []);
+    assert.equal(refreshCount, 1);
+    assert.equal(moviesAttempts, 2);
+    assert.equal(watchlistAttempts, 2);
+    assert.equal(authStorage.getAccessToken(), "fresh-access");
+    assert.equal(authStorage.getRefreshToken(), "rotated-refresh");
+  } finally {
+    restore();
+  }
+});
+
+test("Expired refresh token clears auth session and invokes onAuthFailure without recursion", async () => {
+  authStorage.setAuthSession({
+    token: "expired-access",
+    refreshToken: "blacklisted-refresh",
+    userId: 1,
+    email: "u@example.com",
+    role: "USER",
+  });
+
+  let failureCalled = 0;
+  registerAuthHandlers({
+    onAuthFailure: () => {
+      failureCalled += 1;
+    },
+  });
+
+  const restore = withMockAdapter(async (config) => {
+    if (config.url.endsWith("/auth/refresh")) {
+      throw makeAxiosError(config, 401, { detail: "Token is blacklisted" });
+    }
+    throw makeAxiosError(config, 401, { detail: "Token expired" });
+  });
+
+  try {
+    await assert.rejects(() => movieService.getMovies());
+    assert.equal(failureCalled, 1);
+    assert.equal(authStorage.getAccessToken(), "");
+    assert.equal(authStorage.getRefreshToken(), "");
+  } finally {
+    restore();
+  }
+});
+
+test("Movies, Ratings, Watchlist, Social, Chat, Admin, and ML services match Django contract", async () => {
+  authStorage.setAuthSession({
+    token: "admin-jwt",
+    refreshToken: "admin-refresh",
+    userId: 1,
+    email: "admin@example.com",
+    role: "ADMIN",
+  });
+
+  const calls = [];
+  const restore = withMockAdapter(async (config) => {
+    calls.push({ method: config.method.toUpperCase(), url: config.url, data: config.data, params: config.params });
+    if (config.url === "/movies/trending") return makeAxiosResponse(config, 200, [{ movieId: 1, title: "Toy Story", genre: null, posterUrl: null }]);
+    if (config.url === "/movies/search") return makeAxiosResponse(config, 200, []);
+    if (config.url === "/movies/1") return makeAxiosResponse(config, 200, { movieId: 1, title: "Toy Story" });
+    if (config.url === "/movies/1/average-rating") return makeAxiosResponse(config, 200, 4.5);
+    if (config.url === "/ratings" && config.method === "post") {
+      const body = JSON.parse(config.data);
+      assert.equal(body.user, undefined);
+      assert.deepEqual(body.movie, { movieId: 1 });
+      return makeAxiosResponse(config, 201, { ratingId: 5, score: 5 });
+    }
+    if (config.url === "/ratings/history/1") return makeAxiosResponse(config, 200, []);
+    if (config.url === "/ratings/friends/1") return makeAxiosResponse(config, 200, []);
+    if (config.url === "/ratings/user/1/movie/1") return makeAxiosResponse(config, 200, { score: 5 });
+    if (config.url === "/watchlist" && config.method === "post") return makeAxiosResponse(config, 200, { status: "FAVORITE" });
+    if (config.url === "/watchlist/1/status/COMPLETED") return makeAxiosResponse(config, 200, []);
+    if (config.url === "/watchlist/1/1" && config.method === "delete") return makeAxiosResponse(config, 204, "");
+    if (config.url === "/users") return makeAxiosResponse(config, 200, [{ userId: 2, name: "Bob", email: "bob@example.com", role: "USER" }]);
+    if (config.url === "/follow/1/2") return makeAxiosResponse(config, 200, { following: true });
+    if (config.url === "/follow/is-following/1/2") return makeAxiosResponse(config, 200, { isFollowing: true });
+    if (config.url === "/messages" && config.method === "post") {
+      const body = JSON.parse(config.data);
+      assert.equal(body.senderId, undefined);
+      return makeAxiosResponse(config, 201, { id: 9, ...body });
+    }
+    if (config.url === "/messages/1/2") return makeAxiosResponse(config, 200, [{ id: 9, message: "Hi" }]);
+    if (config.url === "/admin/stats") return makeAxiosResponse(config, 200, { totalUsers: 2 });
+    if (config.url === "/admin/users/2/role") throw makeAxiosError(config, 400, { detail: "Cannot demote last active ADMIN." });
+    if (config.url === "/ml/1") return makeAxiosResponse(config, 200, [{ movieId: 1, title: "Toy Story" }]);
+    if (config.url === "/ml/search") return makeAxiosResponse(config, 200, []);
+    if (config.url === "/ml/ai-recommend") throw makeAxiosError(config, 503, { detail: "ML recommendation service is currently unavailable." });
+    return makeAxiosResponse(config, 200, []);
+  });
+
+  try {
+    // Movies
+    const trending = await movieService.getTrendingMovies();
+    assert.equal(trending[0].posterUrl, null);
+    assert.deepEqual(await movieService.searchMoviesByGenre("Sci-Fi"), []);
+    assert.equal((await movieService.getMovieById(1)).movieId, 1);
+    assert.equal(await movieService.getMovieAverageRating(1), 4.5);
+
+    // Ratings
+    await ratingService.submitRating({ movieId: 1, score: 5 });
+    assert.deepEqual(await ratingService.getRatingHistory(1), []);
+    assert.deepEqual(await ratingService.getFriendsRatings(1), []);
+    assert.equal((await ratingService.getUserMovieRating(1, 1)).score, 5);
+
+    // Watchlist
+    for (const st of watchlistService.WATCHLIST_STATUSES) {
+      assert.ok(["PLAN_TO_WATCH", "WATCHING", "COMPLETED", "FAVORITE"].includes(st));
+    }
+    await watchlistService.upsertWatchlist({ movieId: 1, status: "FAVORITE" });
+    await watchlistService.getWatchlistByStatus(1, "COMPLETED");
+    await watchlistService.removeFromWatchlist(1, 1);
+
+    // Social
+    const users = await socialService.getUsersDirectory();
+    assert.equal(users[0].userId, 2);
+    await socialService.followUser(1, 2);
+    assert.equal(await socialService.isFollowing(1, 2), true);
+
+    // Chat
+    const msg = await chatService.sendMessage({ receiverId: 2, message: "Watch this!", sharedMovieId: 1 });
+    assert.equal(msg.sharedMovieId, 1);
+    assert.equal((await chatService.getConversation(1, 2)).length, 1);
+
+    // Admin
+    assert.equal((await adminService.getAdminStats()).totalUsers, 2);
+    await assert.rejects(
+      () => adminService.updateAdminUserRole(2, "USER"),
+      (err) => extractApiErrorMessage(err) === "Cannot demote last active ADMIN."
+    );
+
+    // ML
+    assert.equal((await recommendationService.getPersonalizedRecommendations(1))[0].movieId, 1);
+    assert.deepEqual(await recommendationService.searchRecommendations("Matrix"), []);
+    await assert.rejects(
+      () => recommendationService.getAiRecommendations("sci-fi"),
+      (err) => extractApiErrorMessage(err).includes("unavailable")
+    );
+  } finally {
+    restore();
+  }
+});

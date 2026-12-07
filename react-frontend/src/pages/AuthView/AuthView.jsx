@@ -1,5 +1,4 @@
 import React, { useState } from "react";
-import { useNavigate } from "react-router-dom";
 
 export default function AuthView({
   token,
@@ -12,19 +11,11 @@ export default function AuthView({
   password,
   setPassword,
   authMessage,
+  authLoading = false,
   handleAuth,
 }) {
   const isLogin = authMode === "login";
   const [showPassword, setShowPassword] = useState(false);
-  const navigate = useNavigate();
-
-  const handleGuestLogin = () => {
-    const demoToken = "demo_jwt_token_user_1";
-    localStorage.setItem("token", demoToken);
-    localStorage.setItem("userId", "1");
-    // Trigger page refresh / navigation so app picks up token
-    window.location.href = "/dashboard";
-  };
 
   return (
     <div className="auth-cinematic-page">
@@ -160,13 +151,19 @@ export default function AuthView({
                   </div>
                 </div>
 
-                <button type="submit" className="primary-glow-btn submit-auth-btn">
-                  {isLogin ? "🍿 Sign In to Cinema" : "✨ Create Account"}
+                <button type="submit" className="primary-glow-btn submit-auth-btn" disabled={authLoading}>
+                  {authLoading
+                    ? isLogin
+                      ? "Signing In..."
+                      : "Creating Account..."
+                    : isLogin
+                      ? "🍿 Sign In to Cinema"
+                      : "✨ Create Account"}
                 </button>
               </form>
 
               <div className="auth-divider">
-                <span>OR 1-CLICK DEMO CREDENTIALS</span>
+                <span>QUICK FILL DEMO CREDENTIALS</span>
               </div>
 
               <div className="quick-creds-box">
@@ -192,21 +189,12 @@ export default function AuthView({
                     setPassword("guest123");
                     setAuthMode("login");
                   }}
-                  title="Click to autofill Guest credentials"
+                  title="Click to autofill User credentials"
                 >
                   <span className="cred-role">👤 User Account</span>
                   <span className="cred-details">guest@moviezone.com • guest123</span>
                 </button>
               </div>
-
-              {/* Demo Guest Entry Button */}
-              <button
-                type="button"
-                className="guest-login-btn"
-                onClick={handleGuestLogin}
-              >
-                🚀 Instant Guest Pass (Bypass Login)
-              </button>
 
               {authMessage && (
                 <div className="auth-alert-message">{authMessage}</div>

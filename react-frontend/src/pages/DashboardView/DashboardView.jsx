@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from "react";
-import axios from "axios";
 import AiMoodRecommender from "../../components/AiMoodRecommender/AiMoodRecommender";
 import MovieDetailModal from "../../components/MovieDetailModal/MovieDetailModal";
 import { getFallbackPoster, fetchMovieMetadata, getVerifiedPosterUrl } from "../../services/tmdbService";
-import { API_BASE_URL } from "../../services/apiConfig";
+import { getTrendingMovies } from "../../services/movieService";
+import { getRatingHistory } from "../../services/ratingService";
+import { getPersonalizedRecommendations } from "../../services/recommendationService";
 
 export default function DashboardView({ userId, onWatchlistAdded }) {
   const [recommendations, setRecommendations] = useState([]);
@@ -14,28 +15,23 @@ export default function DashboardView({ userId, onWatchlistAdded }) {
   const [heroMeta, setHeroMeta] = useState({ backdropUrl: null });
   const [loading, setLoading] = useState(true);
 
-  const normalizedUserId = Number(userId) || 1;
+  const normalizedUserId = Number(userId) || 0;
 
   useEffect(() => {
+    if (!normalizedUserId) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
 
     // Fetch recommendations
-    const p1 = axios
-      .get(`${API_BASE_URL}/ml/${normalizedUserId}`)
-      .then((res) => (Array.isArray(res.data) ? res.data : []))
-      .catch(() => []);
+    const p1 = getPersonalizedRecommendations(normalizedUserId).catch(() => []);
 
     // Fetch trending
-    const p2 = axios
-      .get(`${API_BASE_URL}/movies/trending`)
-      .then((res) => (Array.isArray(res.data) ? res.data : []))
-      .catch(() => []);
+    const p2 = getTrendingMovies().catch(() => []);
 
     // Fetch watch history
-    const p3 = axios
-      .get(`${API_BASE_URL}/ratings/history/${normalizedUserId}`)
-      .then((res) => (Array.isArray(res.data) ? res.data : []))
-      .catch(() => []);
+    const p3 = getRatingHistory(normalizedUserId).catch(() => []);
 
     Promise.all([p1, p2, p3]).then(([recs, trend, hist]) => {
       setRecommendations(recs);

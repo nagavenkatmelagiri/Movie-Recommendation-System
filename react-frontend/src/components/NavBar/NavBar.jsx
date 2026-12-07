@@ -1,13 +1,15 @@
 import React from "react";
 import { NavLink, useNavigate } from "react-router-dom";
+import { getStoredUser } from "../../services/authStorage";
 
 export default function NavBar({ token, onLogout, email, role }) {
   const navigate = useNavigate();
   if (!token) return null;
 
-  const currentRole = role || localStorage.getItem("role") || "";
-  const currentEmail = email || localStorage.getItem("email") || "";
-  const isAdmin = currentRole === "ADMIN" || currentEmail.toLowerCase() === "admin@moviezone.com";
+  const storedUser = getStoredUser();
+  const currentRole = role || storedUser?.role || "";
+  const currentEmail = email || storedUser?.email || "";
+  const isAdmin = currentRole === "ADMIN";
 
   return (
     <header className="cinematic-navbar">

@@ -1,11 +1,20 @@
 import React, { useEffect, useState, useRef } from "react";
-import axios from "axios";
-import { API_BASE_URL } from "../../services/apiConfig";
+import { extractApiErrorMessage } from "../../services/apiConfig";
+import { getMovies } from "../../services/movieService";
+import { getFriendsRatings } from "../../services/ratingService";
+import { getWatchlist, upsertWatchlist } from "../../services/watchlistService";
+import {
+  followUser,
+  getFollowingUsers,
+  getUsersDirectory,
+  unfollowUser,
+} from "../../services/socialService";
+import { getConversation, sendMessage } from "../../services/chatService";
 import { getFallbackPoster, getVerifiedPosterUrl } from "../../services/tmdbService";
 import MovieDetailModal from "../MovieDetailModal/MovieDetailModal";
 
 export default function FriendsActivity({ userId }) {
-  const normalizedUserId = Number(userId) || 1;
+  const normalizedUserId = Number(userId) || 0;
 
   // Active Main View or Drawer: "CHAT", "TRACK", "DISCOVER"
   const [activeTab, setActiveTab] = useState("CHAT");
@@ -40,9 +49,9 @@ export default function FriendsActivity({ userId }) {
 
   // 1. Fetch Friends, Users & Catalog
   const fetchFriends = async () => {
+    if (!normalizedUserId) return;
     try {
-      const res = await axios.get(`${API_BASE_URL}/follow/friends/${normalizedUserId}`);
-      const list = Array.isArray(res.data) ? res.data : [];
+      const list = await getFollowingUsers(normalizedUserId);
       setFriends(list);
       if (list.length > 0 && !selectedFriend) {
         setSelectedFriend(list[0]);
@@ -53,19 +62,22 @@ export default function FriendsActivity({ userId }) {
   };
 
   const fetchAllUsers = async () => {
+    if (!normalizedUserId) return;
     try {
-      const res = await axios.get(`${API_BASE_URL}/users`);
-      const list = Array.isArray(res.data) ? res.data.filter((u) => u.userId !== normalizedUserId) : [];
+      const users = await getUsersDirectory();
+      const list = users.filter((u) => u.userId !== normalizedUserId);
       setAllUsers(list);
     } catch (e) {
       setAllUsers([]);
+      showToast(extractApiErrorMessage(e, "Unable to load users directory."));
     }
   };
 
   const fetchFriendsActivity = async () => {
+    if (!normalizedUserId) return;
     try {
-      const res = await axios.get(`${API_BASE_URL}/ratings/friends/${normalizedUserId}`);
-      setFriendsActivity(Array.isArray(res.data) ? res.data : []);
+      const list = await getFriendsRatings(normalizedUserId);
+      setFriendsActivity(list);
     } catch (e) {
       setFriendsActivity([]);
     }
@@ -73,8 +85,8 @@ export default function FriendsActivity({ userId }) {
 
   const fetchCatalogMovies = async () => {
     try {
-      const res = await axios.get(`${API_BASE_URL}/movies`);
-      setAllCatalogMovies(Array.isArray(res.data) ? res.data : []);
+      const list = await getMovies();
+      setAllCatalogMovies(list);
     } catch (e) {
       setAllCatalogMovies([]);
     }
@@ -89,26 +101,21 @@ export default function FriendsActivity({ userId }) {
 
   // 2. Fetch Conversation Messages & Friend's Watchlist
   const fetchConversation = async (friendId) => {
-    if (!friendId) return;
+    if (!friendId || !normalizedUserId) return;
     try {
-      const res = await axios.get(`${API_BASE_URL}/messages/${normalizedUserId}/${friendId}`);
-      const list = Array.isArray(res.data) ? res.data : [];
+      const list = await getConversation(normalizedUserId, friendId);
       setMessages(list);
     } catch (e) {
-      try {
-        const local = localStorage.getItem(`ig_chat_${normalizedUserId}_${friendId}`);
-        setMessages(local ? JSON.parse(local) : []);
-      } catch {
-        setMessages([]);
-      }
+      setMessages([]);
+      showToast(extractApiErrorMessage(e, "Unable to load conversation."));
     }
   };
 
   const fetchFriendWatchlist = async (friendId) => {
     if (!friendId) return;
     try {
-      const res = await axios.get(`${API_BASE_URL}/watchlist/${friendId}`);
-      setFriendWatchlist(Array.isArray(res.data) ? res.data : []);
+      const list = await getWatchlist(friendId);
+      setFriendWatchlist(list);
     } catch (e) {
       setFriendWatchlist([]);
     }
@@ -132,63 +139,34 @@ export default function FriendsActivity({ userId }) {
     const text = messageInput.trim();
     if (!text && !selectedMovieToShare) return;
 
-    const payload = {
-      senderId: normalizedUserId,
-      receiverId: selectedFriend.userId,
-      message: text || `🎬 Check out ${selectedMovieToShare?.title}!`,
-      sharedMovieId: selectedMovieToShare?.movieId || null,
-      sharedMovieTitle: selectedMovieToShare?.title || null,
-      sharedMovieGenre: Array.isArray(selectedMovieToShare?.genres)
-        ? selectedMovieToShare.genres.join(", ")
-        : selectedMovieToShare?.genre || null,
-      sharedMoviePoster: selectedMovieToShare?.posterUrl || null,
-      sharedListType: null,
-    };
-
     try {
-      const res = await axios.post(`${API_BASE_URL}/messages`, payload);
-      setMessages((prev) => [...prev, res.data]);
-    } catch (err) {
-      const fakeMsg = {
-        ...payload,
-        id: Date.now(),
-        createdAt: new Date().toISOString(),
-      };
-      setMessages((prev) => {
-        const updated = [...prev, fakeMsg];
-        try {
-          localStorage.setItem(`ig_chat_${normalizedUserId}_${selectedFriend.userId}`, JSON.stringify(updated));
-        } catch {}
-        return updated;
+      const sent = await sendMessage({
+        receiverId: selectedFriend.userId,
+        message: text || `🎬 Check out ${selectedMovieToShare?.title}!`,
+        sharedMovieId: selectedMovieToShare?.movieId || null,
+        sharedListType: null,
       });
+      setMessages((prev) => [...prev, sent]);
+      setMessageInput("");
+      setSelectedMovieToShare(null);
+      setShowMoviePicker(false);
+    } catch (err) {
+      showToast(extractApiErrorMessage(err, "Failed to send message."));
     }
-
-    setMessageInput("");
-    setSelectedMovieToShare(null);
-    setShowMoviePicker(false);
   };
 
   const handleShareWatchlistToChat = async () => {
     if (!selectedFriend) return;
-    const payload = {
-      senderId: normalizedUserId,
-      receiverId: selectedFriend.userId,
-      message: `📑 Shared my curated MovieZone Watchlist with you!`,
-      sharedListType: "WATCHLIST",
-    };
-
     try {
-      const res = await axios.post(`${API_BASE_URL}/messages`, payload);
-      setMessages((prev) => [...prev, res.data]);
+      const sent = await sendMessage({
+        receiverId: selectedFriend.userId,
+        message: `📑 Shared my curated MovieZone Watchlist with you!`,
+        sharedListType: "WATCHLIST",
+      });
+      setMessages((prev) => [...prev, sent]);
       showToast("Watchlist shared in direct message!");
     } catch (err) {
-      const fakeMsg = {
-        ...payload,
-        id: Date.now(),
-        createdAt: new Date().toISOString(),
-      };
-      setMessages((prev) => [...prev, fakeMsg]);
-      showToast("Watchlist shared in direct message!");
+      showToast(extractApiErrorMessage(err, "Failed to share watchlist."));
     }
   };
 
@@ -201,39 +179,40 @@ export default function FriendsActivity({ userId }) {
 
   // 4. Follow / Unfollow Friend
   const handleToggleFollow = async (targetUser) => {
+    if (!normalizedUserId) return;
     const isFollowed = friends.some((f) => f.userId === targetUser.userId);
     try {
       if (isFollowed) {
-        await axios.delete(`${API_BASE_URL}/follow/${normalizedUserId}/${targetUser.userId}`);
+        await unfollowUser(normalizedUserId, targetUser.userId);
         setFriends((prev) => prev.filter((f) => f.userId !== targetUser.userId));
         if (selectedFriend?.userId === targetUser.userId) {
           setSelectedFriend(null);
         }
         showToast(`Unfollowed ${targetUser.name}`);
       } else {
-        await axios.post(`${API_BASE_URL}/follow/${normalizedUserId}/${targetUser.userId}`);
+        await followUser(normalizedUserId, targetUser.userId);
         setFriends((prev) => [...prev, targetUser]);
         setSelectedFriend(targetUser);
         showToast(`Now following ${targetUser.name}!`);
       }
-    } catch (e) {
-      showToast(`Follow updated!`);
+      fetchFriendsActivity();
+    } catch (err) {
+      showToast(extractApiErrorMessage(err, "Unable to update follow status."));
     }
   };
 
   // 5. Copy Movie to My Watchlist
   const handleCopyMovieToMyWatchlist = async (movie) => {
     try {
-      await axios.post(`${API_BASE_URL}/watchlist`, {
-        userId: normalizedUserId,
+      await upsertWatchlist({
         movieId: movie.movieId,
         status: "PLAN_TO_WATCH",
         notes: `Shared by ${selectedFriend?.name || "friend"} via Direct Message`,
         userRating: 0,
       });
       showToast(`Saved "${movie.title}" to your Watchlist!`);
-    } catch (e) {
-      showToast(`Saved "${movie.title}" to your Watchlist!`);
+    } catch (err) {
+      showToast(extractApiErrorMessage(err, "Unable to save movie to Watchlist."));
     }
   };
 

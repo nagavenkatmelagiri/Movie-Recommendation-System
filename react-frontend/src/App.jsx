@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
-import axios from "axios";
 import AdminView from "./pages/AdminView/AdminView.jsx";
 import AuthView from "./pages/AuthView/AuthView.jsx";
 import DashboardView from "./pages/DashboardView/DashboardView.jsx";
@@ -9,627 +8,433 @@ import Home from "./pages/Home/Home.jsx";
 import MoviesView from "./pages/MoviesView/MoviesView.jsx";
 import NavBar from "./components/NavBar/NavBar.jsx";
 import WatchlistView from "./pages/WatchlistView/WatchlistView.jsx";
-import { API_BASE_URL } from "./services/apiConfig";
+import { extractApiErrorMessage, registerAuthHandlers } from "./services/apiConfig";
+import {
+  clearAuthSession,
+  getAccessToken,
+  getStoredUser,
+  setAuthSession,
+} from "./services/authStorage";
+import {
+  fetchCurrentUser,
+  loginUser,
+  logoutUser,
+  registerUser,
+} from "./services/authService";
+import { getMovieAverageRating, getMovies } from "./services/movieService";
+import { submitRating as submitMovieRating } from "./services/ratingService";
+import {
+  getPersonalizedRecommendations,
+  searchRecommendations,
+} from "./services/recommendationService";
 import "./index.css";
 
 function ProtectedRoute({ token, children }) {
-	if (!token) {
-		return <Navigate to="/auth" replace />;
-	}
-	return children;
+  if (!token) {
+    return <Navigate to="/auth" replace />;
+  }
+  return children;
 }
 
-function AdminRoute({ token, role, email, children }) {
-	if (!token) {
-		return <Navigate to="/auth" replace />;
-	}
-	const currentRole = role || localStorage.getItem("role") || "";
-	const currentEmail = email || localStorage.getItem("email") || "";
-	const isAdmin = currentRole === "ADMIN" || currentEmail.toLowerCase() === "admin@moviezone.com";
-	if (!isAdmin) {
-		return <Navigate to="/dashboard" replace />;
-	}
-	return children;
+function AdminRoute({ token, role, children }) {
+  if (!token) {
+    return <Navigate to="/auth" replace />;
+  }
+  const currentRole = role || getStoredUser()?.role || "";
+  if (currentRole !== "ADMIN") {
+    return <Navigate to="/dashboard" replace />;
+  }
+  return children;
 }
 
 function AppContent() {
-	const [movies, setMovies] = useState([]);
-	const [recommendedMovies, setRecommendedMovies] = useState([]);
-	const [loadingML, setLoadingML] = useState(false);
-	const [averageRatings, setAverageRatings] = useState({});
-	const [userId, setUserId] = useState(localStorage.getItem("userId") || "");
-	const [ratingInputs, setRatingInputs] = useState({});
-	const [authMode, setAuthMode] = useState("login");
-	const [name, setName] = useState("");
-	const [email, setEmail] = useState(localStorage.getItem("email") || "");
-	const [role, setRole] = useState(localStorage.getItem("role") || "");
-	const [password, setPassword] = useState("");
-	const [token, setToken] = useState(localStorage.getItem("token") || "");
-	const [authMessage, setAuthMessage] = useState("");
-	const [notification, setNotification] = useState(null);
-	const [watchlistVersion, setWatchlistVersion] = useState(0);
-	const hasAttemptedUserIdAutofill = useRef(false);
-	const notificationTimerRef = useRef(null);
-	const recommendationRequestIdRef = useRef(0);
-	const apiBaseUrl = API_BASE_URL;
-	const location = useLocation();
-	const navigate = useNavigate();
-	const isAuthPage = location.pathname === "/auth";
-	const isDashboardPage = location.pathname === "/dashboard";
-	const isMoviesPage = location.pathname === "/movies";
-	const isWatchlistPage = location.pathname === "/watchlist";
-	const isFriendsPage = location.pathname === "/friends";
-
-	useEffect(() => {
-		axios
-			.get(`${apiBaseUrl}/movies`)
-			.then((data) => {
-				setMovies(data.data);
-				fetchAverageRatings(data.data);
-			})
-			.catch(() => {
-				setMovies([]);
-				showNotification("Backend server is unavailable. Start backend on port 8080.", "error");
-			});
-	}, []);
-
-	const decodeEmailFromToken = (jwtToken) => {
-		try {
-			if (!jwtToken || !jwtToken.includes(".")) {
-				return "";
-			}
-
-			const payload = JSON.parse(atob(jwtToken.split(".")[1]));
-			return String(payload?.sub || "");
-		} catch {
-			return "";
-		}
-	};
-
-	const resolveUserIdByEmail = async (emailValue) => {
-		const normalizedEmail = String(emailValue || "").trim();
-
-		if (!normalizedEmail) {
-			return "";
-		}
-
-		try {
-			const response = await axios.get(`${apiBaseUrl}/users/email/${encodeURIComponent(normalizedEmail)}`);
-			const resolvedUserId = String(response?.data?.userId || "");
-
-			if (resolvedUserId) {
-				setUserId(resolvedUserId);
-				localStorage.setItem("userId", resolvedUserId);
-			}
-
-			return resolvedUserId;
-		} catch (error) {
-			console.error("Unable to resolve user ID from email:", error);
-			return "";
-		}
-	};
-
-	useEffect(() => {
-		if (!token || hasAttemptedUserIdAutofill.current) {
-			return;
-		}
-
-		hasAttemptedUserIdAutofill.current = true;
-
-		if (String(localStorage.getItem("userId") || "").trim()) {
-			return;
-		}
-
-		const emailFromToken = decodeEmailFromToken(token);
-		if (emailFromToken) {
-			resolveUserIdByEmail(emailFromToken);
-		}
-	}, [token]);
-
-	useEffect(() => {
-		return () => {
-			if (notificationTimerRef.current) {
-				clearTimeout(notificationTimerRef.current);
-			}
-		};
-	}, []);
-
-	const showNotification = (message, type = "success") => {
-		setNotification({
-			id: Date.now(),
-			message: String(message || ""),
-			type,
-		});
-
-		if (notificationTimerRef.current) {
-			clearTimeout(notificationTimerRef.current);
-		}
-
-		notificationTimerRef.current = setTimeout(() => {
-			setNotification(null);
-		}, 2200);
-	};
-
-	const getAuthErrorMessage = (error) => {
-		const status = error?.response?.status;
-		const data = error?.response?.data;
-
-		let rawMessage = "";
-		if (typeof data === "string") {
-			rawMessage = data;
-		} else if (typeof data?.message === "string") {
-			rawMessage = data.message;
-		} else if (typeof data?.error === "string") {
-			rawMessage = data.error;
-		} else if (typeof error?.message === "string") {
-			rawMessage = error.message;
-		}
-
-		const normalizedMessage = String(rawMessage || "").toLowerCase();
-
-		if (normalizedMessage.includes("password")) {
-			return "Login failed. Incorrect password.";
-		}
-
-		if (
-			normalizedMessage.includes("email") ||
-			normalizedMessage.includes("mobile") ||
-			normalizedMessage.includes("user not found")
-		) {
-			return "Login failed. Invalid email or mobile number.";
-		}
-
-		if (status === 401) {
-			return "Login failed. Invalid email or mobile number or password.";
-		}
-
-		return "Authentication failed. Please try again.";
-	};
-
-	const handleAuth = async () => {
-		setAuthMessage("");
-
-		if (!email || !password || (authMode === "register" && !name)) {
-			setAuthMessage("Please fill all required fields.");
-			return;
-		}
-
-		try {
-			if (authMode === "register") {
-				await axios.post(`${apiBaseUrl}/auth/register`, {
-						name,
-						email,
-						password,
-						role: "USER",
-				});
-
-				setAuthMessage("Registration successful. Please login.");
-				setAuthMode("login");
-				setName("");
-				setPassword("");
-				return;
-			}
-
-			const response = await axios.post(`${apiBaseUrl}/auth/login`, { email, password });
-			const jwt = response.data?.token || "";
-			const loggedRole = response.data?.role || (email.toLowerCase() === "admin@moviezone.com" ? "ADMIN" : "USER");
-
-			if (!jwt) {
-				throw new Error("Token missing from login response");
-			}
-
-			localStorage.setItem("token", jwt);
-			localStorage.setItem("email", email);
-			localStorage.setItem("role", loggedRole);
-			setToken(jwt);
-			setEmail(email);
-			setRole(loggedRole);
-			await resolveUserIdByEmail(email);
-			setAuthMessage("Logged in successfully.");
-			navigate(loggedRole === "ADMIN" ? "/admin" : "/dashboard", { replace: true });
-		} catch (error) {
-			setAuthMessage(getAuthErrorMessage(error));
-		}
-	};
-
-	const handleLogout = () => {
-		localStorage.removeItem("token");
-		localStorage.removeItem("userId");
-		localStorage.removeItem("email");
-		localStorage.removeItem("role");
-		const existingUserId = String(userId || "").trim();
-		if (existingUserId) {
-			localStorage.removeItem(`watchlist-cache-${existingUserId}`);
-		}
-		hasAttemptedUserIdAutofill.current = false;
-		setToken("");
-		setUserId("");
-		setEmail("");
-		setRole("");
-		setWatchlistVersion(0);
-		setPassword("");
-		setAuthMessage("Logged out successfully.");
-		navigate("/auth", { replace: true });
-	};
-
-	const handleUserIdChange = (value) => {
-		setUserId(value);
-		if (String(value || "").trim()) {
-			localStorage.setItem("userId", String(value));
-		} else {
-			localStorage.removeItem("userId");
-		}
-	};
-
-	const fetchAverageRatings = (moviesList) => {
-		moviesList.forEach((movie) => {
-			axios
-				.get(`${apiBaseUrl}/movies/${movie.movieId}/average-rating`)
-				.then((avg) => {
-					setAverageRatings((prev) => ({
-						...prev,
-						[movie.movieId]: avg.data.toFixed(1),
-					}));
-				})
-				.catch(() => {
-					setAverageRatings((prev) => ({
-						...prev,
-						[movie.movieId]: "0.0",
-					}));
-				});
-		});
-	};
-
-	const fetchRecommendations = async (currentUserId) => {
-		const normalizedUserId = String(currentUserId || "").trim();
-		const parsedUserId = Number(normalizedUserId);
-
-		if (!Number.isInteger(parsedUserId) || parsedUserId <= 0) {
-			setRecommendedMovies([]);
-			setLoadingML(false);
-			return;
-		}
-
-		const requestId = recommendationRequestIdRef.current + 1;
-		recommendationRequestIdRef.current = requestId;
-
-		try {
-			setLoadingML(true);
-
-			const response = await fetch(`${apiBaseUrl}/ml/${parsedUserId}`);
-			const data = await response.json();
-
-			if (!response.ok) {
-				throw new Error(data?.detail || "Failed to fetch recommendations");
-			}
-
-			const normalizedRecommendations = Array.isArray(data)
-				? data
-				: Array.isArray(data?.data)
-					? data.data
-					: [];
-
-			if (requestId === recommendationRequestIdRef.current) {
-				setRecommendedMovies(normalizedRecommendations);
-			}
-		} catch (error) {
-			console.error("Error fetching recommendations", error);
-			if (requestId === recommendationRequestIdRef.current) {
-				setRecommendedMovies([]);
-			}
-		} finally {
-			if (requestId === recommendationRequestIdRef.current) {
-				setLoadingML(false);
-			}
-		}
-	};
-
-	useEffect(() => {
-		fetchRecommendations(userId);
-	}, [userId]);
-
-	const handleRatingChange = (movieId, value) => {
-		setRatingInputs((prev) => ({
-			...prev,
-			[movieId]: value,
-		}));
-	};
-
-	const parseReleaseYearFromTitle = (title) => {
-		const match = String(title || "").match(/\((\d{4})\)\s*$/);
-		return match ? Number(match[1]) : 0;
-	};
-
-	const getErrorMessage = (error, fallbackMessage) => {
-		const responseData = error?.response?.data;
-
-		if (typeof responseData === "string" && responseData.trim()) {
-			return responseData;
-		}
-
-		if (responseData && typeof responseData === "object") {
-			const objectMessage =
-				responseData.message ||
-				responseData.error ||
-				responseData.reason ||
-				responseData.detail ||
-				responseData.title;
-
-			if (objectMessage) {
-				return String(objectMessage);
-			}
-
-			if (responseData.status) {
-				return `Request failed with status ${responseData.status}`;
-			}
-		}
-
-		if (error?.message) {
-			return error.message;
-		}
-
-		return fallbackMessage;
-	};
-
-	const submitRating = async (movie) => {
-		const movieId = movie?.movieId;
-		const ratingValue = ratingInputs[movieId];
-		const parsedUserId = Number(userId);
-		const parsedRating = Number(ratingValue);
-
-		if (!Number.isInteger(parsedUserId) || parsedUserId <= 0) {
-			showNotification("Enter a valid User ID!", "error");
-			return;
-		}
-
-		if (!Number.isInteger(parsedRating) || parsedRating < 1 || parsedRating > 5) {
-			showNotification("Rating must be between 1 and 5!", "error");
-			return;
-		}
-
-		try {
-			const headers = {
-				"Content-Type": "application/json",
-			};
-
-			if (token) {
-				headers.Authorization = `Bearer ${token}`;
-			}
-
-			await axios.post(`${apiBaseUrl}/ratings`,
-				{
-					score: parsedRating,
-					movie: {
-						movieId: movieId,
-						title: movie?.title || "",
-						genre: Array.isArray(movie?.genres)
-							? movie.genres.join(", ")
-							: movie?.genre || movie?.genres || "Unknown",
-						releaseYear: Number(movie?.releaseYear || parseReleaseYearFromTitle(movie?.title) || 0),
-					},
-					user: { userId: parsedUserId },
-				},
-				{
-				headers,
-				}
-			);
-			showNotification("Rating submitted!", "success");
-			setRatingInputs((prev) => ({
-				...prev,
-				[movieId]: "",
-			}));
-			fetchAverageRatings(movies);
-		} catch (err) {
-			console.error("Rating submit failed:", err);
-			const message = getErrorMessage(err, "Error submitting rating");
-			showNotification(message || "Error submitting rating", "error");
-		}
-	};
-
-	const searchMovies = async (query) => {
-		const normalizedQuery = String(query || "").trim();
-
-		if (!normalizedQuery) {
-			return [];
-		}
-
-		try {
-			const response = await axios.get(`${apiBaseUrl}/ml/search`, {
-				params: { query: normalizedQuery },
-			});
-
-			return Array.isArray(response.data) ? response.data : [];
-		} catch (error) {
-			console.error("Movie search failed:", error);
-			return [];
-		}
-	};
-
-	const handleWatchlistAdded = (movie) => {
-		const normalizedUserId = String(userId || "").trim();
-		if (!normalizedUserId) {
-			showNotification("Please log in again to use watchlist.", "error");
-			return;
-		}
-
-		if (!movie || typeof movie !== "object") {
-			showNotification("Failed to add to watchlist.", "error");
-			return;
-		}
-
-		const normalizedMovie = {
-			movieId: Number(movie?.movieId) || 0,
-			title: String(movie?.title || "Untitled movie"),
-			genre: Array.isArray(movie?.genres)
-				? movie.genres.join(", ")
-				: String(movie?.genre || movie?.genres || "Unknown genre"),
-			releaseYear: Number(movie?.releaseYear || parseReleaseYearFromTitle(movie?.title) || 0),
-		};
-
-		try {
-			const cacheKey = `watchlist-cache-${normalizedUserId}`;
-			const cachedRaw = localStorage.getItem(cacheKey);
-			const parsedCache = JSON.parse(cachedRaw || "[]");
-			const cachedMovies = Array.isArray(parsedCache) ? parsedCache : [];
-
-			const alreadyExists = cachedMovies.some((cachedMovie) => {
-				const cachedMovieId = Number(cachedMovie?.movieId);
-				if (cachedMovieId > 0 && normalizedMovie.movieId > 0) {
-					return cachedMovieId === normalizedMovie.movieId;
-				}
-
-				return String(cachedMovie?.title || "").trim().toLowerCase() === normalizedMovie.title.trim().toLowerCase();
-			});
-
-			if (!alreadyExists) {
-				localStorage.setItem(cacheKey, JSON.stringify([...cachedMovies, normalizedMovie]));
-			}
-
-			setWatchlistVersion((prev) => prev + 1);
-			showNotification("Added to Watchlist", "success");
-		} catch {
-			showNotification("Added to Watchlist", "success");
-		}
-	};
-
-	const handleWatchlistRemoved = (movie) => {
-		const normalizedUserId = String(userId || "").trim();
-		if (!normalizedUserId) {
-			showNotification("Please log in again to manage watchlist.", "error");
-			return;
-		}
-
-		if (!movie || typeof movie !== "object") {
-			showNotification("Failed to remove from watchlist.", "error");
-			return;
-		}
-
-		const movieIdToRemove = Number(movie?.movieId);
-		const movieTitleToRemove = String(movie?.title || "").trim().toLowerCase();
-
-		try {
-			const cacheKey = `watchlist-cache-${normalizedUserId}`;
-			const cachedRaw = localStorage.getItem(cacheKey);
-			const parsedCache = JSON.parse(cachedRaw || "[]");
-			const cachedMovies = Array.isArray(parsedCache) ? parsedCache : [];
-
-			const filteredMovies = cachedMovies.filter((cachedMovie) => {
-				const cachedMovieId = Number(cachedMovie?.movieId);
-				if (movieIdToRemove > 0 && cachedMovieId > 0) {
-					return cachedMovieId !== movieIdToRemove;
-				}
-
-				return String(cachedMovie?.title || "").trim().toLowerCase() !== movieTitleToRemove;
-			});
-
-			localStorage.setItem(cacheKey, JSON.stringify(filteredMovies));
-			setWatchlistVersion((prev) => prev + 1);
-			showNotification("Removed from Watchlist", "success");
-		} catch {
-			showNotification("Removed from Watchlist", "success");
-		}
-	};
-
-	return (
-		<div className={isAuthPage ? "auth-shell" : isDashboardPage ? "app-shell dashboard-shell" : isMoviesPage || isWatchlistPage || isFriendsPage ? "app-shell movies-shell" : "app-shell"}>
-			<div className="app-wrapper">
-				{!isAuthPage && <NavBar token={token} onLogout={handleLogout} email={email} role={role} />}
-
-				<Routes>
-					<Route
-						path="/auth"
-						element={
-							token ? (
-								<Navigate to="/dashboard" replace />
-							) : (
-								<AuthView
-									token={token}
-									authMode={authMode}
-									setAuthMode={setAuthMode}
-									name={name}
-									setName={setName}
-									email={email}
-									setEmail={setEmail}
-									password={password}
-									setPassword={setPassword}
-									authMessage={authMessage}
-									handleAuth={handleAuth}
-								/>
-							)
-						}
-					/>
-					<Route
-						path="/dashboard"
-						element={
-							<ProtectedRoute token={token}>
-								<DashboardView
-									userId={userId}
-									setUserId={handleUserIdChange}
-									recommendedMovies={recommendedMovies}
-									loadingML={loadingML}
-								/>
-							</ProtectedRoute>
-						}
-					/>
-					<Route
-						path="/movies"
-						element={
-							<ProtectedRoute token={token}>
-								<MoviesView
-									userId={userId}
-									onWatchlistAdded={handleWatchlistAdded}
-									searchMovies={searchMovies}
-									averageRatings={averageRatings}
-									ratingInputs={ratingInputs}
-									handleRatingChange={handleRatingChange}
-									submitRating={submitRating}
-									notification={notification}
-								/>
-							</ProtectedRoute>
-						}
-					/>
-					<Route
-						path="/watchlist"
-						element={
-							<ProtectedRoute token={token}>
-								<WatchlistView
-									userId={userId}
-									watchlistVersion={watchlistVersion}
-									notification={notification}
-									onWatchlistRemoved={handleWatchlistRemoved}
-								/>
-							</ProtectedRoute>
-						}
-					/>
-					<Route
-						path="/friends"
-						element={
-							<ProtectedRoute token={token}>
-								<FriendsActivity userId={userId} />
-							</ProtectedRoute>
-						}
-					/>
-					<Route
-						path="/admin"
-						element={
-							<AdminRoute token={token} role={role} email={email}>
-								<AdminView />
-							</AdminRoute>
-						}
-					/>
-					<Route path="*" element={<Navigate to={token ? "/dashboard" : "/auth"} replace />} />
-				</Routes>
-			</div>
-		</div>
-	);
+  const initialUser = getStoredUser();
+  const [movies, setMovies] = useState([]);
+  const [recommendedMovies, setRecommendedMovies] = useState([]);
+  const [loadingML, setLoadingML] = useState(false);
+  const [averageRatings, setAverageRatings] = useState({});
+  const [userId, setUserId] = useState(initialUser?.userId || "");
+  const [ratingInputs, setRatingInputs] = useState({});
+  const [authMode, setAuthMode] = useState("login");
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState(initialUser?.email || "");
+  const [role, setRole] = useState(initialUser?.role || "");
+  const [password, setPassword] = useState("");
+  const [token, setToken] = useState(getAccessToken());
+  const [authMessage, setAuthMessage] = useState("");
+  const [authLoading, setAuthLoading] = useState(false);
+  const [notification, setNotification] = useState(null);
+  const [watchlistVersion, setWatchlistVersion] = useState(0);
+  const hasVerifiedMe = useRef(false);
+  const notificationTimerRef = useRef(null);
+  const recommendationRequestIdRef = useRef(0);
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  const isAuthPage = location.pathname === "/auth";
+  const isDashboardPage = location.pathname === "/dashboard";
+  const isMoviesPage = location.pathname === "/movies";
+  const isWatchlistPage = location.pathname === "/watchlist";
+  const isFriendsPage = location.pathname === "/friends";
+
+  const showNotification = (message, type = "success") => {
+    setNotification({
+      id: Date.now(),
+      message: String(message || ""),
+      type,
+    });
+
+    if (notificationTimerRef.current) {
+      clearTimeout(notificationTimerRef.current);
+    }
+
+    notificationTimerRef.current = setTimeout(() => {
+      setNotification(null);
+    }, 2800);
+  };
+
+  useEffect(() => {
+    registerAuthHandlers({
+      onTokenRefreshed: (freshToken) => {
+        setToken(freshToken);
+      },
+      onAuthFailure: () => {
+        hasVerifiedMe.current = false;
+        setToken("");
+        setUserId("");
+        setEmail("");
+        setRole("");
+        setWatchlistVersion(0);
+        setAuthMessage("Your session expired. Please sign in again.");
+        navigate("/auth", { replace: true });
+      },
+    });
+    return () => registerAuthHandlers({});
+  }, [navigate]);
+
+  useEffect(() => {
+    getMovies()
+      .then((list) => {
+        setMovies(list);
+        const avgMap = {};
+        list.forEach((m) => {
+          if (m?.movieId != null) {
+            const num = Number(m.averageRating);
+            avgMap[m.movieId] = Number.isFinite(num) ? num.toFixed(1) : "0.0";
+          }
+        });
+        setAverageRatings(avgMap);
+      })
+      .catch((err) => {
+        setMovies([]);
+        showNotification(
+          extractApiErrorMessage(err, "Backend server is unavailable."),
+          "error"
+        );
+      });
+  }, []);
+
+  useEffect(() => {
+    if (!token || hasVerifiedMe.current) {
+      return;
+    }
+    hasVerifiedMe.current = true;
+
+    fetchCurrentUser()
+      .then((me) => {
+        if (!me || !me.userId) return;
+        const resolvedId = String(me.userId);
+        const resolvedRole = String(me.role || "USER");
+        const resolvedEmail = String(me.email || "");
+        const resolvedName = String(me.name || "");
+        setUserId(resolvedId);
+        setRole(resolvedRole);
+        setEmail(resolvedEmail);
+        setAuthSession({
+          userId: resolvedId,
+          name: resolvedName,
+          email: resolvedEmail,
+          role: resolvedRole,
+        });
+      })
+      .catch(() => {
+        // 401/refresh failures are handled by the centralized Axios interceptor
+      });
+  }, [token]);
+
+  useEffect(() => {
+    return () => {
+      if (notificationTimerRef.current) {
+        clearTimeout(notificationTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleAuth = async () => {
+    setAuthMessage("");
+
+    if (!email.trim() || !password || (authMode === "register" && !name.trim())) {
+      setAuthMessage("Please fill all required fields.");
+      return;
+    }
+
+    setAuthLoading(true);
+    try {
+      if (authMode === "register") {
+        await registerUser({
+          name: name.trim(),
+          email: email.trim(),
+          password,
+        });
+
+        setAuthMessage("Registration successful. Please sign in.");
+        setAuthMode("login");
+        setName("");
+        setPassword("");
+        return;
+      }
+
+      const data = await loginUser({ email: email.trim(), password });
+      const resolvedId = data.userId ? String(data.userId) : "";
+      const loggedRole = data.role || "USER";
+      const loggedEmail = data.email || email.trim();
+
+      hasVerifiedMe.current = true;
+      setToken(data.token);
+      setUserId(resolvedId);
+      setEmail(loggedEmail);
+      setRole(loggedRole);
+      setPassword("");
+      setAuthMessage("Logged in successfully.");
+      navigate(loggedRole === "ADMIN" ? "/admin" : "/dashboard", { replace: true });
+    } catch (error) {
+      setAuthMessage(extractApiErrorMessage(error, "Authentication failed. Please try again."));
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    try {
+      await logoutUser();
+    } catch {
+      clearAuthSession();
+    } finally {
+      hasVerifiedMe.current = false;
+      setToken("");
+      setUserId("");
+      setEmail("");
+      setRole("");
+      setWatchlistVersion(0);
+      setRecommendedMovies([]);
+      setPassword("");
+      setAuthMessage("Logged out successfully.");
+      navigate("/auth", { replace: true });
+    }
+  };
+
+  const fetchRecommendations = async (currentUserId) => {
+    const parsedUserId = Number(String(currentUserId || "").trim());
+    if (!token || !Number.isInteger(parsedUserId) || parsedUserId <= 0) {
+      setRecommendedMovies([]);
+      setLoadingML(false);
+      return;
+    }
+
+    const requestId = recommendationRequestIdRef.current + 1;
+    recommendationRequestIdRef.current = requestId;
+
+    try {
+      setLoadingML(true);
+      const list = await getPersonalizedRecommendations(parsedUserId);
+      if (requestId === recommendationRequestIdRef.current) {
+        setRecommendedMovies(list);
+      }
+    } catch {
+      if (requestId === recommendationRequestIdRef.current) {
+        setRecommendedMovies([]);
+      }
+    } finally {
+      if (requestId === recommendationRequestIdRef.current) {
+        setLoadingML(false);
+      }
+    }
+  };
+
+  useEffect(() => {
+    fetchRecommendations(userId);
+  }, [userId, token]);
+
+  const handleRatingChange = (movieId, value) => {
+    setRatingInputs((prev) => ({
+      ...prev,
+      [movieId]: value,
+    }));
+  };
+
+  const submitRating = async (movie) => {
+    const movieId = movie?.movieId;
+    const ratingValue = ratingInputs[movieId];
+    const parsedRating = Number(ratingValue);
+
+    if (!Number.isInteger(parsedRating) || parsedRating < 1 || parsedRating > 5) {
+      showNotification("Rating must be between 1 and 5!", "error");
+      return;
+    }
+
+    try {
+      await submitMovieRating({ movieId, score: parsedRating });
+      showNotification("Rating submitted!", "success");
+      setRatingInputs((prev) => ({
+        ...prev,
+        [movieId]: "",
+      }));
+      try {
+        const updatedAvg = await getMovieAverageRating(movieId);
+        setAverageRatings((prev) => ({
+          ...prev,
+          [movieId]: updatedAvg.toFixed(1),
+        }));
+      } catch {
+        // Non-fatal average refresh
+      }
+    } catch (err) {
+      showNotification(extractApiErrorMessage(err, "Error submitting rating"), "error");
+    }
+  };
+
+  const searchMovies = async (query) => {
+    const normalizedQuery = String(query || "").trim();
+    if (!normalizedQuery) return [];
+    try {
+      return await searchRecommendations(normalizedQuery);
+    } catch {
+      return [];
+    }
+  };
+
+  const handleWatchlistAdded = () => {
+    setWatchlistVersion((prev) => prev + 1);
+    showNotification("Watchlist updated!", "success");
+  };
+
+  const handleWatchlistRemoved = () => {
+    setWatchlistVersion((prev) => prev + 1);
+    showNotification("Removed from Watchlist", "success");
+  };
+
+  return (
+    <div
+      className={
+        isAuthPage
+          ? "auth-shell"
+          : isDashboardPage
+          ? "app-shell dashboard-shell"
+          : isMoviesPage || isWatchlistPage || isFriendsPage
+          ? "app-shell movies-shell"
+          : "app-shell"
+      }
+    >
+      <div className="app-wrapper">
+        {!isAuthPage && <NavBar token={token} onLogout={handleLogout} email={email} role={role} />}
+
+        <Routes>
+          <Route
+            path="/auth"
+            element={
+              token ? (
+                <Navigate to={role === "ADMIN" ? "/admin" : "/dashboard"} replace />
+              ) : (
+                <AuthView
+                  token={token}
+                  authMode={authMode}
+                  setAuthMode={setAuthMode}
+                  name={name}
+                  setName={setName}
+                  email={email}
+                  setEmail={setEmail}
+                  password={password}
+                  setPassword={setPassword}
+                  authMessage={authMessage}
+                  authLoading={authLoading}
+                  handleAuth={handleAuth}
+                />
+              )
+            }
+          />
+          <Route
+            path="/dashboard"
+            element={
+              <ProtectedRoute token={token}>
+                <DashboardView
+                  userId={userId}
+                  recommendedMovies={recommendedMovies}
+                  loadingML={loadingML}
+                  onWatchlistAdded={handleWatchlistAdded}
+                />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/movies"
+            element={
+              <ProtectedRoute token={token}>
+                <MoviesView
+                  userId={userId}
+                  onWatchlistAdded={handleWatchlistAdded}
+                  searchMovies={searchMovies}
+                  averageRatings={averageRatings}
+                  ratingInputs={ratingInputs}
+                  handleRatingChange={handleRatingChange}
+                  submitRating={submitRating}
+                  notification={notification}
+                />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/watchlist"
+            element={
+              <ProtectedRoute token={token}>
+                <WatchlistView
+                  userId={userId}
+                  watchlistVersion={watchlistVersion}
+                  notification={notification}
+                  onWatchlistRemoved={handleWatchlistRemoved}
+                  onWatchlistAdded={handleWatchlistAdded}
+                />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/friends"
+            element={
+              <ProtectedRoute token={token}>
+                <FriendsActivity userId={userId} />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin"
+            element={
+              <AdminRoute token={token} role={role}>
+                <AdminView />
+              </AdminRoute>
+            }
+          />
+          <Route path="*" element={<Navigate to={token ? "/dashboard" : "/auth"} replace />} />
+        </Routes>
+      </div>
+    </div>
+  );
 }
 
 function App() {
-	return (
-		<BrowserRouter>
-			<AppContent />
-		</BrowserRouter>
-	);
+  return (
+    <BrowserRouter>
+      <AppContent />
+    </BrowserRouter>
+  );
 }
 
 export default App;

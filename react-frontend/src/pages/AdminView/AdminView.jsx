@@ -1,6 +1,15 @@
 import React, { useEffect, useState } from "react";
-import axios from "axios";
-import { API_BASE_URL } from "../../services/apiConfig";
+import { API_BASE_URL, extractApiErrorMessage } from "../../services/apiConfig";
+import { getMovies } from "../../services/movieService";
+import {
+  createAdminMovie,
+  deleteAdminMovie,
+  deleteAdminUser,
+  getAdminStats,
+  getAdminUserDetail,
+  getAdminUsers,
+  updateAdminUserRole,
+} from "../../services/adminService";
 
 export default function AdminView() {
   const [stats, setStats] = useState(null);
@@ -33,16 +42,16 @@ export default function AdminView() {
   const fetchAdminData = async () => {
     setLoading(true);
     try {
-      const [statsRes, usersRes, moviesRes] = await Promise.all([
-        axios.get(`${API_BASE_URL}/admin/stats`),
-        axios.get(`${API_BASE_URL}/admin/users`),
-        axios.get(`${API_BASE_URL}/movies`),
+      const [statsData, usersData, moviesData] = await Promise.all([
+        getAdminStats(),
+        getAdminUsers(),
+        getMovies(),
       ]);
-      setStats(statsRes.data);
-      setUsers(Array.isArray(usersRes.data) ? usersRes.data : []);
-      setMovies(Array.isArray(moviesRes.data) ? moviesRes.data : []);
+      setStats(statsData);
+      setUsers(usersData);
+      setMovies(moviesData);
     } catch (err) {
-      console.error("Failed to load admin data:", err);
+      showToast(extractApiErrorMessage(err, "Failed to load admin data."));
     } finally {
       setLoading(false);
     }
@@ -55,11 +64,11 @@ export default function AdminView() {
   const handleInspectUser = async (userId) => {
     setLoadingDetail(true);
     try {
-      const res = await axios.get(`${API_BASE_URL}/admin/users/${userId}`);
-      setSelectedUserDetail(res.data);
+      const detail = await getAdminUserDetail(userId);
+      setSelectedUserDetail(detail);
       setActiveUserModalTab("RATINGS");
     } catch (err) {
-      showToast("Failed to fetch user data.");
+      showToast(extractApiErrorMessage(err, "Failed to fetch user data."));
     } finally {
       setLoadingDetail(false);
     }
@@ -68,27 +77,34 @@ export default function AdminView() {
   const handleToggleRole = async (targetUser) => {
     const newRole = targetUser.role === "ADMIN" ? "USER" : "ADMIN";
     try {
-      await axios.put(`${API_BASE_URL}/admin/users/${targetUser.userId}/role`, { role: newRole });
+      await updateAdminUserRole(targetUser.userId, newRole);
       setUsers((prev) =>
         prev.map((u) => (u.userId === targetUser.userId ? { ...u, role: newRole } : u))
       );
       showToast(`User ${targetUser.name} role changed to ${newRole}!`);
     } catch (err) {
-      showToast("Failed to update user role.");
+      showToast(extractApiErrorMessage(err, "Failed to update user role."));
     }
   };
 
   const handleDeleteUser = async (targetUserId) => {
-    if (!window.confirm(`Are you sure you want to delete user #${targetUserId}?`)) return;
+    if (
+      !window.confirm(
+        `Are you sure you want to delete user #${targetUserId}? This will permanently cascade-delete their ratings, watchlist, and follow relationships while preserving chat history.`
+      )
+    ) {
+      return;
+    }
     try {
-      await axios.delete(`${API_BASE_URL}/admin/users/${targetUserId}`);
+      await deleteAdminUser(targetUserId);
       setUsers((prev) => prev.filter((u) => u.userId !== targetUserId));
       if (selectedUserDetail?.user?.userId === targetUserId) {
         setSelectedUserDetail(null);
       }
       showToast(`User #${targetUserId} deleted successfully!`);
+      fetchAdminData();
     } catch (err) {
-      showToast("Failed to delete user.");
+      showToast(extractApiErrorMessage(err, "Failed to delete user."));
     }
   };
 
@@ -97,30 +113,36 @@ export default function AdminView() {
     if (!newMovieTitle.trim()) return;
 
     try {
-      const res = await axios.post(`${API_BASE_URL}/admin/movies`, {
+      const created = await createAdminMovie({
         title: newMovieTitle.trim(),
         genre: newMovieGenre.trim(),
         releaseYear: Number(newMovieYear) || 2026,
       });
-      setMovies((prev) => [res.data, ...prev]);
+      setMovies((prev) => [created, ...prev]);
       setShowAddMovieModal(false);
       setNewMovieTitle("");
-      showToast(`Added "${res.data.title}" to movie database!`);
+      showToast(`Added "${created.title}" to movie database!`);
       fetchAdminData();
     } catch (err) {
-      showToast("Failed to add movie.");
+      showToast(extractApiErrorMessage(err, "Failed to add movie."));
     }
   };
 
   const handleDeleteMovie = async (movieId, movieTitle) => {
-    if (!window.confirm(`Delete movie "${movieTitle}" from catalog?`)) return;
+    if (
+      !window.confirm(
+        `Delete movie "${movieTitle}" from catalog? This will cascade-delete associated ratings and watchlist entries.`
+      )
+    ) {
+      return;
+    }
     try {
-      await axios.delete(`${API_BASE_URL}/admin/movies/${movieId}`);
+      await deleteAdminMovie(movieId);
       setMovies((prev) => prev.filter((m) => m.movieId !== movieId));
       showToast(`Movie "${movieTitle}" removed from catalog!`);
       fetchAdminData();
     } catch (err) {
-      showToast("Failed to delete movie.");
+      showToast(extractApiErrorMessage(err, "Failed to delete movie."));
     }
   };
 
@@ -481,10 +503,10 @@ export default function AdminView() {
             <div className="system-health-card glass-card">
               <div className="health-card-top">
                 <span className="health-dot online" />
-                <h4>Spring Boot REST Gateway</h4>
+                <h4>Django REST Framework API</h4>
               </div>
-              <p>Host: <code>http://localhost:8080</code></p>
-              <span className="health-badge-ok">ACTIVE • Port 8080</span>
+              <p>Host: <code>{API_BASE_URL}</code></p>
+              <span className="health-badge-ok">ACTIVE • JWT Auth</span>
             </div>
 
             <div className="system-health-card glass-card">
@@ -492,16 +514,16 @@ export default function AdminView() {
                 <span className="health-dot online" />
                 <h4>Python FastAPI ML Microservice</h4>
               </div>
-              <p>Host: <code>http://localhost:8000</code></p>
-              <span className="health-badge-ok">ACTIVE • Scikit-Learn Hybrid</span>
+              <p>Gateway: <code>Proxied via Django /ml/*</code></p>
+              <span className="health-badge-ok">ACTIVE • Scikit-Learn Hybrid & TF-IDF</span>
             </div>
 
             <div className="system-health-card glass-card">
               <div className="health-card-top">
                 <span className="health-dot online" />
-                <h4>PostgreSQL 15 Database</h4>
+                <h4>PostgreSQL 17 Database</h4>
               </div>
-              <p>Database: <code>movie_recommendation</code></p>
+              <p>Database: <code>movie_recommendation_django</code></p>
               <span className="health-badge-ok">HEALTHY • Port 5432</span>
             </div>
 

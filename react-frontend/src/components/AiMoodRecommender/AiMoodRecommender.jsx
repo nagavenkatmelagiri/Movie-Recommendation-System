@@ -1,7 +1,7 @@
 import React, { useState } from "react";
-import axios from "axios";
 import { getVerifiedPosterUrl, getFallbackPoster } from "../../services/tmdbService";
-import { API_BASE_URL } from "../../services/apiConfig";
+import { extractApiErrorMessage } from "../../services/apiConfig";
+import { getAiRecommendations } from "../../services/recommendationService";
 
 const MOOD_PRESETS = [
   { id: "scifi", label: "🌌 Mind-Bending Sci-Fi", prompt: "mind-bending sci-fi thriller with plot twists" },
@@ -15,6 +15,7 @@ export default function AiMoodRecommender({ onSelectMovie, onAiResults }) {
   const [prompt, setPrompt] = useState("");
   const [isSearching, setIsSearching] = useState(false);
   const [aiMatches, setAiMatches] = useState([]);
+  const [aiError, setAiError] = useState("");
   const [activePreset, setActivePreset] = useState(null);
 
   const handleAiSearch = async (searchPrompt = prompt) => {
@@ -22,48 +23,14 @@ export default function AiMoodRecommender({ onSelectMovie, onAiResults }) {
     if (!query) return;
 
     setIsSearching(true);
+    setAiError("");
     try {
-      // Backend recommendation proxy endpoint
-      const response = await axios.post(`${API_BASE_URL}/ml/ai-recommend`, {
-        prompt: query,
-        top_n: 8,
-      });
-
-      if (Array.isArray(response.data) && response.data.length > 0) {
-        setAiMatches(response.data);
-        if (onAiResults) onAiResults(response.data);
-      } else {
-        throw new Error("No backend matches");
-      }
+      const results = await getAiRecommendations(query, 8);
+      setAiMatches(results);
+      if (onAiResults) onAiResults(results);
     } catch (err) {
-      // Fallback local semantic filter simulation
-      try {
-        const fallbackRes = await axios.get(`${API_BASE_URL}/movies`);
-        const allMovies = Array.isArray(fallbackRes.data) ? fallbackRes.data : [];
-        const terms = query.toLowerCase().split(/\s+/);
-
-        const scored = allMovies
-          .map((movie) => {
-            const text = `${movie.title} ${movie.genre || movie.genres || ""}`.toLowerCase();
-            let score = 0;
-            terms.forEach((t) => {
-              if (text.includes(t)) score += 25;
-            });
-            const baseMatch = Math.min(99, Math.max(78, 80 + (movie.movieId % 18) + score));
-            return {
-              ...movie,
-              matchScore: baseMatch,
-              rationale: `Matches your vibe: "${query.slice(0, 25)}..."`,
-            };
-          })
-          .sort((a, b) => b.matchScore - a.matchScore)
-          .slice(0, 8);
-
-        setAiMatches(scored);
-        if (onAiResults) onAiResults(scored);
-      } catch (e) {
-        setAiMatches([]);
-      }
+      setAiMatches([]);
+      setAiError(extractApiErrorMessage(err, "Recommendation service is currently unavailable."));
     } finally {
       setIsSearching(false);
     }
@@ -87,7 +54,7 @@ export default function AiMoodRecommender({ onSelectMovie, onAiResults }) {
         </p>
       </div>
 
-      {/* Preset Pill Bar */}
+        {/* Preset Pill Bar */}
       <div className="mood-presets-bar">
         {MOOD_PRESETS.map((preset) => (
           <button
@@ -140,7 +107,7 @@ export default function AiMoodRecommender({ onSelectMovie, onAiResults }) {
                         : fallback.gradient,
                     }}
                   >
-                    <div className="ai-match-badge">{movie.matchScore || 92}% Match</div>
+                    <div className="ai-match-badge">{movie.matchScore ?? 0}% Match</div>
                     {!posterUrl && (
                       <div className="ai-fallback-content">
                         <span className="fallback-tag">{fallback.genreTag}</span>
@@ -162,6 +129,7 @@ export default function AiMoodRecommender({ onSelectMovie, onAiResults }) {
           </div>
         </div>
       )}
+      {aiError && <div className="auth-alert-message">{aiError}</div>}
     </div>
   );
 }

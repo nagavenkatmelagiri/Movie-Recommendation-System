@@ -344,10 +344,19 @@ test("D2: displayHelpers formats zero/missing/real average ratings and matchScor
   assert.equal(modalSrc.includes('"3.8"'), false);
 });
 
-test("D3: AuthView and frontend source contain no hardcoded demo credentials", () => {
+test("D3 & Phase 8.1.1: AuthView contains no hardcoded demo credentials or unsupported accuracy/catalog claims", () => {
   const authSrc = fs.readFileSync(path.resolve("src/pages/AuthView/AuthView.jsx"), "utf8");
-  for (const forbidden of ["admin@moviezone.com", "admin123", "guest@moviezone.com", "guest123", "demo_jwt_token"]) {
-    assert.equal(authSrc.includes(forbidden), false, `Found forbidden credential string: ${forbidden}`);
+  for (const forbidden of [
+    "admin@moviezone.com",
+    "admin123",
+    "guest@moviezone.com",
+    "guest123",
+    "demo_jwt_token",
+    "98%",
+    "Match Accuracy",
+    "3,900+",
+  ]) {
+    assert.equal(authSrc.includes(forbidden), false, `Found forbidden string in AuthView: ${forbidden}`);
   }
 });
 

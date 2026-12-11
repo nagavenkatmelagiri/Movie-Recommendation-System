@@ -51,12 +51,12 @@ export default function AuthView({
               <span className="stat-desc">Ratings Analyzed</span>
             </div>
             <div className="hero-stat-item">
-              <span className="stat-num">3,900+</span>
-              <span className="stat-desc">Movies in Catalog</span>
+              <span className="stat-num">Curated</span>
+              <span className="stat-desc">Movie Catalog</span>
             </div>
             <div className="hero-stat-item">
-              <span className="stat-num">98%</span>
-              <span className="stat-desc">Match Accuracy</span>
+              <span className="stat-num">TF-IDF</span>
+              <span className="stat-desc">Mood & Vibe Search</span>
             </div>
           </div>
         </div>

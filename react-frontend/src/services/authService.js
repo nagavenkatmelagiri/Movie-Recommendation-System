@@ -1,5 +1,11 @@
-import api from "./apiConfig.js";
-import { clearAuthSession, getRefreshToken, setAuthSession } from "./authStorage.js";
+import axios from "axios";
+import api, { API_BASE_URL } from "./apiConfig.js";
+import {
+  clearAuthSession,
+  getRefreshToken,
+  setAuthSession,
+  updateAccessToken,
+} from "./authStorage.js";
 
 export async function registerUser({ name, email, password }) {
   const res = await api.post("/auth/register", {
@@ -35,9 +41,40 @@ export async function fetchCurrentUser() {
 
 export async function logoutUser() {
   const refresh = getRefreshToken();
+  if (!refresh) {
+    clearAuthSession();
+    return;
+  }
+
   try {
-    if (refresh) {
-      await api.post("/auth/logout", { refresh });
+    await api.post("/auth/logout", { refresh });
+  } catch (err) {
+    if (err?.response?.status === 401) {
+      try {
+        const refreshRes = await axios.post(
+          `${API_BASE_URL}/auth/refresh`,
+          { refresh },
+          {
+            timeout: 15000,
+            headers: { "Content-Type": "application/json" },
+          }
+        );
+        const nextAccess = refreshRes?.data?.token || refreshRes?.data?.access || "";
+        const nextRefresh = refreshRes?.data?.refreshToken || refreshRes?.data?.refresh || refresh;
+        if (nextAccess) {
+          updateAccessToken(nextAccess, nextRefresh);
+          await api.post(
+            "/auth/logout",
+            { refresh: nextRefresh },
+            {
+              headers: { Authorization: `Bearer ${nextAccess}` },
+              _skipAuth: true,
+            }
+          );
+        }
+      } catch {
+        // Refresh token is expired/blacklisted or logout retry failed; finally clears local session
+      }
     }
   } finally {
     clearAuthSession();

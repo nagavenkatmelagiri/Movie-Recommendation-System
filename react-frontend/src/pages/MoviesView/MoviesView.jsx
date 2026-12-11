@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import MovieDetailModal from "../../components/MovieDetailModal/MovieDetailModal";
 import { getFallbackPoster, getVerifiedPosterUrl } from "../../services/tmdbService";
+import { formatAverageRating } from "../../services/displayHelpers";
 import { getMovies } from "../../services/movieService";
 
 const ALL_GENRES = [
@@ -226,7 +227,7 @@ export default function MoviesView({
                   </h4>
                   <div className="card-meta">
                     <span className="card-rating">
-                      ⭐ {movie.averageRating || averageRatings[movie.movieId] || "3.8"}
+                      ⭐ {formatAverageRating(movie.averageRating ?? averageRatings[movie.movieId])}
                     </span>
                     <span className="card-year">{movie.releaseYear || "N/A"}</span>
                   </div>

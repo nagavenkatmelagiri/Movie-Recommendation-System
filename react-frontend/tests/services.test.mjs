@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import axios from "axios";
 
 // Minimal Web Storage polyfill for Node.js test execution
@@ -42,6 +44,7 @@ const socialService = await import("../src/services/socialService.js");
 const chatService = await import("../src/services/chatService.js");
 const adminService = await import("../src/services/adminService.js");
 const recommendationService = await import("../src/services/recommendationService.js");
+const displayHelpers = await import("../src/services/displayHelpers.js");
 
 function makeAxiosResponse(config, status, data) {
   return {
@@ -316,5 +319,159 @@ test("Movies, Ratings, Watchlist, Social, Chat, Admin, and ML services match Dja
     );
   } finally {
     restore();
+  }
+});
+
+test("D2: displayHelpers formats zero/missing/real average ratings and matchScore without fabrication", () => {
+  assert.equal(displayHelpers.formatAverageRating(0), "Not rated");
+  assert.equal(displayHelpers.formatAverageRating(null), "Not rated");
+  assert.equal(displayHelpers.formatAverageRating(undefined), "Not rated");
+  assert.equal(displayHelpers.formatAverageRating(4.34), "4.3");
+
+  assert.equal(displayHelpers.formatMatchBadge({ movieId: 1 }), "Recommended for you");
+  assert.equal(displayHelpers.formatMatchBadge({ movieId: 1, matchScore: null }), "Recommended for you");
+  assert.equal(displayHelpers.formatMatchBadge({ movieId: 1, matchScore: 91 }), "91% MATCH");
+  assert.equal(displayHelpers.formatMatchBadge({ movieId: 1, matchScore: 0 }), "0% MATCH");
+
+  // Source verification: no fabricated 3.8, 4.2, or 98 - idx * 2 in DashboardView, MoviesView, MovieDetailModal
+  const dashSrc = fs.readFileSync(path.resolve("src/pages/DashboardView/DashboardView.jsx"), "utf8");
+  const moviesSrc = fs.readFileSync(path.resolve("src/pages/MoviesView/MoviesView.jsx"), "utf8");
+  const modalSrc = fs.readFileSync(path.resolve("src/components/MovieDetailModal/MovieDetailModal.jsx"), "utf8");
+  assert.equal(dashSrc.includes("98 - idx * 2"), false);
+  assert.equal(dashSrc.includes('"3.8"'), false);
+  assert.equal(dashSrc.includes('"4.2"'), false);
+  assert.equal(moviesSrc.includes('"3.8"'), false);
+  assert.equal(modalSrc.includes('"3.8"'), false);
+});
+
+test("D3: AuthView and frontend source contain no hardcoded demo credentials", () => {
+  const authSrc = fs.readFileSync(path.resolve("src/pages/AuthView/AuthView.jsx"), "utf8");
+  for (const forbidden of ["admin@moviezone.com", "admin123", "guest@moviezone.com", "guest123", "demo_jwt_token"]) {
+    assert.equal(authSrc.includes(forbidden), false, `Found forbidden credential string: ${forbidden}`);
+  }
+});
+
+test("D1 & D5: DashboardView Quick Add calls upsertWatchlist and renders rating history; FriendsActivity renders friend ratings", async () => {
+  const dashSrc = fs.readFileSync(path.resolve("src/pages/DashboardView/DashboardView.jsx"), "utf8");
+  const friendsSrc = fs.readFileSync(path.resolve("src/components/FriendsActivity/FriendsActivity.jsx"), "utf8");
+
+  assert.ok(dashSrc.includes("upsertWatchlist("));
+  assert.ok(dashSrc.includes('status: "PLAN_TO_WATCH"'));
+  assert.ok(dashSrc.includes("quickAddPending"));
+  assert.ok(dashSrc.includes("Your Recently Rated Movies"));
+  assert.ok(dashSrc.includes("history.slice(0, 8).map"));
+
+  assert.ok(friendsSrc.includes("Recent Friend Ratings"));
+  assert.ok(friendsSrc.includes("friendsActivity"));
+  assert.ok(friendsSrc.includes("r.score"));
+
+  // Verify upsertWatchlist sends PLAN_TO_WATCH without forged userId
+  authStorage.setAuthSession({ token: "jwt-1", refreshToken: "ref-1", userId: 7, email: "u@example.com", role: "USER" });
+  let postedBody = null;
+  const restore = withMockAdapter(async (config) => {
+    if (config.url === "/watchlist" && config.method === "post") {
+      postedBody = JSON.parse(config.data);
+      return makeAxiosResponse(config, 201, { movieId: 55, status: "PLAN_TO_WATCH" });
+    }
+    throw makeAxiosError(config, 500, {});
+  });
+  try {
+    const res = await watchlistService.upsertWatchlist({ movieId: 55, status: "PLAN_TO_WATCH", notes: "", userRating: 0 });
+    assert.equal(res.status, "PLAN_TO_WATCH");
+    assert.equal(postedBody.movieId, 55);
+    assert.equal(postedBody.userId, undefined);
+  } finally {
+    restore();
+  }
+});
+
+test("D4: Expired access token during logout refreshes, sends rotated refresh token, and always clears local storage", async () => {
+  // Case 1: Expired access (401) -> refresh succeeds with rotated token -> retry logout sends rotated refresh token
+  authStorage.setAuthSession({
+    token: "expired-access",
+    refreshToken: "old-refresh",
+    userId: 1,
+    email: "u@example.com",
+    role: "USER",
+  });
+
+  const logoutCalls = [];
+  let refreshCalls = 0;
+  const restore1 = withMockAdapter(async (config) => {
+    if (config.url.endsWith("/auth/logout")) {
+      const body = JSON.parse(config.data);
+      logoutCalls.push({ auth: config.headers.Authorization, refresh: body.refresh });
+      if (config.headers.Authorization === "Bearer expired-access") {
+        throw makeAxiosError(config, 401, { detail: "Token expired" });
+      }
+      return makeAxiosResponse(config, 200, { detail: "Logged out." });
+    }
+    if (config.url.endsWith("/auth/refresh")) {
+      refreshCalls += 1;
+      assert.equal(JSON.parse(config.data).refresh, "old-refresh");
+      return makeAxiosResponse(config, 200, {
+        token: "new-access",
+        refreshToken: "rotated-refresh-2",
+      });
+    }
+    throw makeAxiosError(config, 404, {});
+  });
+
+  try {
+    await authService.logoutUser();
+    assert.equal(refreshCalls, 1);
+    assert.equal(logoutCalls.length, 2);
+    assert.equal(logoutCalls[0].auth, "Bearer expired-access");
+    assert.equal(logoutCalls[1].auth, "Bearer new-access");
+    assert.equal(logoutCalls[1].refresh, "rotated-refresh-2");
+    assert.equal(authStorage.getAccessToken(), "");
+    assert.equal(authStorage.getRefreshToken(), "");
+  } finally {
+    restore1();
+  }
+
+  // Case 2: Expired/blacklisted refresh token during logout still clears local storage
+  authStorage.setAuthSession({
+    token: "expired-access",
+    refreshToken: "blacklisted-refresh",
+    userId: 1,
+    email: "u@example.com",
+    role: "USER",
+  });
+  const restore2 = withMockAdapter(async (config) => {
+    if (config.url.endsWith("/auth/logout")) {
+      throw makeAxiosError(config, 401, { detail: "Token expired" });
+    }
+    if (config.url.endsWith("/auth/refresh")) {
+      throw makeAxiosError(config, 401, { detail: "Token is blacklisted" });
+    }
+    throw makeAxiosError(config, 500, {});
+  });
+  try {
+    await authService.logoutUser();
+    assert.equal(authStorage.getAccessToken(), "");
+    assert.equal(authStorage.getRefreshToken(), "");
+    assert.equal(authStorage.getStoredUser(), null);
+  } finally {
+    restore2();
+  }
+
+  // Case 3: Logout endpoint 500 failure still clears local storage
+  authStorage.setAuthSession({
+    token: "valid-access",
+    refreshToken: "valid-refresh",
+    userId: 1,
+    email: "u@example.com",
+    role: "USER",
+  });
+  const restore3 = withMockAdapter(async (config) => {
+    throw makeAxiosError(config, 500, { detail: "Server error" });
+  });
+  try {
+    await authService.logoutUser();
+    assert.equal(authStorage.getAccessToken(), "");
+    assert.equal(authStorage.getRefreshToken(), "");
+  } finally {
+    restore3();
   }
 });

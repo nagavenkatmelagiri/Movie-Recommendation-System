@@ -2,9 +2,12 @@ import React, { useEffect, useState } from "react";
 import AiMoodRecommender from "../../components/AiMoodRecommender/AiMoodRecommender";
 import MovieDetailModal from "../../components/MovieDetailModal/MovieDetailModal";
 import { getFallbackPoster, fetchMovieMetadata, getVerifiedPosterUrl } from "../../services/tmdbService";
+import { extractApiErrorMessage } from "../../services/apiConfig";
+import { formatAverageRating, formatMatchBadge } from "../../services/displayHelpers";
 import { getTrendingMovies } from "../../services/movieService";
 import { getRatingHistory } from "../../services/ratingService";
 import { getPersonalizedRecommendations } from "../../services/recommendationService";
+import { upsertWatchlist } from "../../services/watchlistService";
 
 export default function DashboardView({ userId, onWatchlistAdded }) {
   const [recommendations, setRecommendations] = useState([]);
@@ -14,6 +17,8 @@ export default function DashboardView({ userId, onWatchlistAdded }) {
   const [heroMovie, setHeroMovie] = useState(null);
   const [heroMeta, setHeroMeta] = useState({ backdropUrl: null });
   const [loading, setLoading] = useState(true);
+  const [quickAddPending, setQuickAddPending] = useState(false);
+  const [quickAddFeedback, setQuickAddFeedback] = useState({ type: "", message: "" });
 
   const normalizedUserId = Number(userId) || 0;
 
@@ -24,13 +29,8 @@ export default function DashboardView({ userId, onWatchlistAdded }) {
     }
     setLoading(true);
 
-    // Fetch recommendations
     const p1 = getPersonalizedRecommendations(normalizedUserId).catch(() => []);
-
-    // Fetch trending
     const p2 = getTrendingMovies().catch(() => []);
-
-    // Fetch watch history
     const p3 = getRatingHistory(normalizedUserId).catch(() => []);
 
     Promise.all([p1, p2, p3]).then(([recs, trend, hist]) => {
@@ -49,6 +49,29 @@ export default function DashboardView({ userId, onWatchlistAdded }) {
       }
     });
   }, [normalizedUserId]);
+
+  const handleHeroQuickAdd = async () => {
+    if (!heroMovie?.movieId || quickAddPending) return;
+    setQuickAddPending(true);
+    setQuickAddFeedback({ type: "", message: "" });
+    try {
+      await upsertWatchlist({
+        movieId: heroMovie.movieId,
+        status: "PLAN_TO_WATCH",
+        notes: "",
+        userRating: 0,
+      });
+      setQuickAddFeedback({ type: "success", message: `Added "${heroMovie.title}" to Watchlist!` });
+      if (onWatchlistAdded) onWatchlistAdded(heroMovie);
+    } catch (err) {
+      setQuickAddFeedback({
+        type: "error",
+        message: extractApiErrorMessage(err, "Failed to add movie to Watchlist."),
+      });
+    } finally {
+      setQuickAddPending(false);
+    }
+  };
 
   const renderMovieCard = (movie, matchBadge = null) => {
     const fallback = getFallbackPoster(movie.title, movie.genres || movie.genre, movie.movieId);
@@ -82,13 +105,15 @@ export default function DashboardView({ userId, onWatchlistAdded }) {
             {movie.title}
           </h4>
           <div className="card-meta">
-            <span className="card-rating">⭐ {movie.averageRating ? Number(movie.averageRating).toFixed(1) : "3.8"}</span>
+            <span className="card-rating">⭐ {formatAverageRating(movie.averageRating)}</span>
             <span className="card-year">{movie.releaseYear || "Movie"}</span>
           </div>
         </div>
       </div>
     );
   };
+
+  const heroRatingLabel = formatAverageRating(heroMovie?.averageRating);
 
   return (
     <div className="dashboard-view-container">
@@ -108,17 +133,21 @@ export default function DashboardView({ userId, onWatchlistAdded }) {
             </div>
             <h1 className="hero-title">{heroMovie.title}</h1>
             <div className="hero-meta-line">
-              <span className="hero-year">{heroMovie.releaseYear || "2024"}</span>
+              <span className="hero-year">{heroMovie.releaseYear || "N/A"}</span>
               <span className="hero-dot">•</span>
               <span className="hero-genre">
                 {Array.isArray(heroMovie.genres) ? heroMovie.genres.join(" / ") : heroMovie.genre || "Featured"}
               </span>
               <span className="hero-dot">•</span>
-              <span className="hero-rating">⭐ {heroMovie.averageRating || "4.2"} / 5.0</span>
+              <span className="hero-rating">
+                ⭐ {heroRatingLabel}
+                {heroRatingLabel !== "Not rated" ? " / 5.0" : ""}
+              </span>
             </div>
             <p className="hero-overview">
               {heroMeta.overview ||
-                "An outstanding movie pick handselected for you based on your watching preferences and top rated films."}
+                heroMovie.overview ||
+                "An outstanding movie pick selected for you based on your watching preferences and catalog ratings."}
             </p>
             <div className="hero-btn-group">
               <button className="primary-glow-btn" onClick={() => setSelectedMovie(heroMovie)}>
@@ -126,11 +155,17 @@ export default function DashboardView({ userId, onWatchlistAdded }) {
               </button>
               <button
                 className="secondary-glass-btn"
-                onClick={() => onWatchlistAdded && onWatchlistAdded(heroMovie)}
+                onClick={handleHeroQuickAdd}
+                disabled={quickAddPending}
               >
-                + Quick Add to Watchlist
+                {quickAddPending ? "Adding..." : "+ Quick Add to Watchlist"}
               </button>
             </div>
+            {quickAddFeedback.message && (
+              <div className="auth-alert-message" role="status">
+                {quickAddFeedback.message}
+              </div>
+            )}
           </div>
         </section>
       )}
@@ -148,9 +183,7 @@ export default function DashboardView({ userId, onWatchlistAdded }) {
 
         {recommendations.length > 0 ? (
           <div className="movie-grid-container">
-            {recommendations.map((movie, idx) =>
-              renderMovieCard(movie, `${Math.max(88, 98 - idx * 2)}% MATCH`)
-            )}
+            {recommendations.map((movie) => renderMovieCard(movie, formatMatchBadge(movie)))}
           </div>
         ) : (
           <div className="empty-state-box">
@@ -168,7 +201,23 @@ export default function DashboardView({ userId, onWatchlistAdded }) {
           <div className="movie-grid-container">{trending.map((movie) => renderMovieCard(movie))}</div>
         ) : (
           <div className="empty-state-box">
-            <p>Loading trending movies...</p>
+            <p>{loading ? "Loading trending movies..." : "No trending movies available."}</p>
+          </div>
+        )}
+      </section>
+
+      {/* Recent Rated Movies */}
+      <section className="dashboard-section">
+        <div className="section-header">
+          <h2>⭐ Your Recently Rated Movies</h2>
+        </div>
+        {history.length > 0 ? (
+          <div className="movie-grid-container">
+            {history.slice(0, 8).map((movie) => renderMovieCard(movie, "Rated"))}
+          </div>
+        ) : (
+          <div className="empty-state-box">
+            <p>You haven't rated any movies yet. Open any movie to submit a rating!</p>
           </div>
         )}
       </section>

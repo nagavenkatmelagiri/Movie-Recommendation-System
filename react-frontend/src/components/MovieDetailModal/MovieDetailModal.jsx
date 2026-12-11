@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import { getFallbackPoster, fetchMovieMetadata, getVerifiedPosterUrl } from "../../services/tmdbService";
 import StarRating from "../Common/StarRating";
 import { extractApiErrorMessage } from "../../services/apiConfig";
+import { formatAverageRating } from "../../services/displayHelpers";
 import { getUserMovieRating, submitRating } from "../../services/ratingService";
 import { upsertWatchlist } from "../../services/watchlistService";
 
@@ -152,7 +153,10 @@ export default function MovieDetailModal({
             <div className="modal-meta-row">
               <span className="meta-year">{movie.releaseYear || "N/A"}</span>
               <span className="meta-dot">•</span>
-              <span className="meta-rating">⭐ {movie.averageRating ? Number(movie.averageRating).toFixed(1) : "3.8"} / 5.0</span>
+              <span className="meta-rating">
+                ⭐ {formatAverageRating(movie.averageRating)}
+                {formatAverageRating(movie.averageRating) !== "Not rated" ? " / 5.0" : ""}
+              </span>
             </div>
             <div className="modal-genres">
               {displayGenres.map((g, i) => (

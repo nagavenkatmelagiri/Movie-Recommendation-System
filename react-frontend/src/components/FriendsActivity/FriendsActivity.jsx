@@ -610,6 +610,47 @@ export default function FriendsActivity({ userId }) {
                             )}
                           </div>
                         </div>
+
+                        {/* Friend's Recent Ratings */}
+                        <div className="ig-drawer-section">
+                          <h5>⭐ Recent Friend Ratings</h5>
+                          <div className="ig-drawer-movies-list">
+                            {friendsActivity.filter(
+                              (r) => !r?.user?.userId || r.user.userId === selectedFriend.userId
+                            ).length === 0 ? (
+                              <p className="ig-empty-drawer-note">No recent ratings from this friend yet.</p>
+                            ) : (
+                              friendsActivity
+                                .filter((r) => !r?.user?.userId || r.user.userId === selectedFriend.userId)
+                                .slice(0, 10)
+                                .map((r) => (
+                                  <div
+                                    key={r.ratingId || `${r.user?.userId}-${r.movie?.movieId}`}
+                                    className="ig-drawer-movie-item"
+                                  >
+                                    <div className="ig-drawer-movie-info">
+                                      <strong>{r.movie?.title || "Movie"}</strong>
+                                      <span>
+                                        {r.user?.name || selectedFriend.name} • ⭐ {r.score}/5
+                                      </span>
+                                      {r.reviewText && <em>"{r.reviewText}"</em>}
+                                    </div>
+                                    {r.movie && (
+                                      <div className="ig-drawer-movie-actions">
+                                        <button
+                                          className="ig-btn-sm-trailer"
+                                          onClick={() => setInspectMovie(r.movie)}
+                                          title="View movie details"
+                                        >
+                                          ▶
+                                        </button>
+                                      </div>
+                                    )}
+                                  </div>
+                                ))
+                            )}
+                          </div>
+                        </div>
                       </div>
                     )}
                   </div>

@@ -162,40 +162,6 @@ export default function AuthView({
                 </button>
               </form>
 
-              <div className="auth-divider">
-                <span>QUICK FILL DEMO CREDENTIALS</span>
-              </div>
-
-              <div className="quick-creds-box">
-                <button
-                  type="button"
-                  className="quick-cred-chip admin-chip"
-                  onClick={() => {
-                    setEmail("admin@moviezone.com");
-                    setPassword("admin123");
-                    setAuthMode("login");
-                  }}
-                  title="Click to autofill Admin credentials"
-                >
-                  <span className="cred-role">🛡️ Admin Account</span>
-                  <span className="cred-details">admin@moviezone.com • admin123</span>
-                </button>
-
-                <button
-                  type="button"
-                  className="quick-cred-chip user-chip"
-                  onClick={() => {
-                    setEmail("guest@moviezone.com");
-                    setPassword("guest123");
-                    setAuthMode("login");
-                  }}
-                  title="Click to autofill User credentials"
-                >
-                  <span className="cred-role">👤 User Account</span>
-                  <span className="cred-details">guest@moviezone.com • guest123</span>
-                </button>
-              </div>
-
               {authMessage && (
                 <div className="auth-alert-message">{authMessage}</div>
               )}

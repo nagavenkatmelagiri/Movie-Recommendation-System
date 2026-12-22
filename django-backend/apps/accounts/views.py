@@ -67,6 +67,8 @@ class LoginView(APIView):
 
 class RefreshView(APIView):
     permission_classes = (AllowAny,)
+    throttle_classes = (ScopedRateThrottle,)
+    throttle_scope = 'auth_refresh'
 
     def post(self, request):
         serializer = RefreshTokenSerializer(data=request.data)

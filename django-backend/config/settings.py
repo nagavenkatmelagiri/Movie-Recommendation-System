@@ -3,6 +3,7 @@ from pathlib import Path
 from datetime import timedelta
 import dj_database_url
 from django.core.exceptions import ImproperlyConfigured
+from django.utils.csp import CSP
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -16,10 +17,31 @@ SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY')
 if not SECRET_KEY:
     raise ImproperlyConfigured("DJANGO_SECRET_KEY environment variable is missing.")
 
+
+
+def env_flag(name, default):
+    return os.environ.get(name, str(default)).strip().lower() == 'true'
+
+
+def env_list(name):
+    return [item.strip() for item in os.environ.get(name, '').split(',') if item.strip()]
+
+
 DEBUG = os.environ.get('DEBUG', 'False') == 'True'
 
-ALLOWED_HOSTS = os.environ.get('ALLOWED_HOSTS', '').split(',')
-if not ALLOWED_HOSTS or ALLOWED_HOSTS == ['']:
+# The same rules as Django's own deployment check, but here they stop the server from starting.
+if not DEBUG and (
+    len(SECRET_KEY) < 50 or len(set(SECRET_KEY)) < 5 or SECRET_KEY.startswith('django-insecure-')
+):
+    raise ImproperlyConfigured(
+        "DJANGO_SECRET_KEY is not safe for production. Use a random key of at least 50 characters, or set "
+        "DEBUG=True for local development."
+    )
+
+ALLOWED_HOSTS = env_list('ALLOWED_HOSTS')
+if not DEBUG and '*' in ALLOWED_HOSTS:
+    raise ImproperlyConfigured("ALLOWED_HOSTS must name the hosts of this site, not '*'.")
+if not ALLOWED_HOSTS:
     if not DEBUG:
         raise ImproperlyConfigured("ALLOWED_HOSTS must be set.")
     ALLOWED_HOSTS = ['localhost', '127.0.0.1']
@@ -77,6 +99,12 @@ TEMPLATES = [
     },
 ]
 
+if not DEBUG:
+    # In development, runserver serves the static files itself
+    MIDDLEWARE.insert(MIDDLEWARE.index('django.middleware.security.SecurityMiddleware') + 1,
+                      'whitenoise.middleware.WhiteNoiseMiddleware')
+    MIDDLEWARE.append('django.middleware.csp.ContentSecurityPolicyMiddleware')
+
 WSGI_APPLICATION = 'config.wsgi.application'
 
 db_url = os.environ.get('DATABASE_URL')
@@ -99,6 +127,41 @@ TIME_ZONE = 'UTC'
 USE_I18N = True
 USE_TZ = True
 STATIC_URL = 'static/'
+STATIC_ROOT = BASE_DIR / 'staticfiles'
+if not DEBUG:
+    STORAGES = {
+        'default': {'BACKEND': 'django.core.files.storage.FileSystemStorage'},
+        'staticfiles': {'BACKEND': 'whitenoise.storage.CompressedStaticFilesStorage'},
+    }
+
+# HTTPS. On unless DEBUG is on; HTTPS_ONLY=False is meant for trying a production setup on localhost.
+HTTPS_ONLY = env_flag('HTTPS_ONLY', not DEBUG)
+if HTTPS_ONLY:
+    SECURE_SSL_REDIRECT = True
+    SECURE_REDIRECT_EXEMPT = [r'^health/?$']  # health checks come from inside, over plain HTTP
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    # Browsers refuse plain HTTP for this long. Raise it (31536000 is a year) once HTTPS works for good.
+    SECURE_HSTS_SECONDS = int(os.environ.get('HSTS_SECONDS', '3600'))
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = env_flag('HSTS_INCLUDE_SUBDOMAINS', False)
+    SECURE_HSTS_PRELOAD = env_flag('HSTS_PRELOAD', False)
+
+# Number of reverse proxies in front of Django. Their X-Forwarded headers are believed only if this
+# is set, because without a proxy a visitor could send them and dodge the rate limits.
+TRUSTED_PROXIES = int(os.environ.get('TRUSTED_PROXIES', '0'))
+if TRUSTED_PROXIES:
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+
+# For the few pages Django serves itself, such as its admin. The website's own policy is in
+# react-frontend/nginx.conf.
+SECURE_CSP = {
+    'default-src': [CSP.SELF],
+    'img-src': [CSP.SELF, 'data:'],
+    'object-src': [CSP.NONE],
+    'base-uri': [CSP.SELF],
+    'form-action': [CSP.SELF],
+    'frame-ancestors': [CSP.NONE],
+}
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 AUTH_USER_MODEL = 'accounts.User'
@@ -115,6 +178,18 @@ REST_FRAMEWORK = {
     'DEFAULT_THROTTLE_RATES': {
         'auth_login': '10/minute',
         'auth_register': '5/minute',
+        # A browser tab needs one refresh per 15 minutes, so this leaves room for a shared address
+        'auth_refresh': '60/minute',
+    },
+    'NUM_PROXIES': TRUSTED_PROXIES,
+}
+
+# Rate limits are counted in this cache, which belongs to one process. Run a single server process
+# with threads, or the limits multiply. The default of 300 entries would drop counters early.
+CACHES = {
+    'default': {
+        'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+        'OPTIONS': {'MAX_ENTRIES': 10000},
     },
 }
 
@@ -128,9 +203,23 @@ SIMPLE_JWT = {
     'USER_ID_CLAIM': 'user_id',
 }
 
-CORS_ALLOWED_ORIGINS = os.environ.get('CORS_ALLOWED_ORIGINS', '').split(',')
-if not CORS_ALLOWED_ORIGINS or CORS_ALLOWED_ORIGINS == ['']:
-    CORS_ALLOWED_ORIGINS = []
+CORS_ALLOWED_ORIGINS = env_list('CORS_ALLOWED_ORIGINS')
+# Needed for the Django admin behind an HTTPS proxy, such as https://api.example.com
+CSRF_TRUSTED_ORIGINS = env_list('CSRF_TRUSTED_ORIGINS')
+
+# Everything goes to the console. Messages hold categories, status codes and paths, never tokens,
+# passwords, search terms or chat text.
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'formatters': {'plain': {'format': '{asctime} {levelname} {name} {message}', 'style': '{'}},
+    'handlers': {'console': {'class': 'logging.StreamHandler', 'formatter': 'plain'}},
+    'root': {'handlers': ['console'], 'level': 'WARNING'},
+    'loggers': {
+        'django': {'handlers': ['console'], 'level': 'INFO', 'propagate': False},
+        'apps': {'handlers': ['console'], 'level': os.environ.get('LOG_LEVEL', 'INFO').upper(), 'propagate': False},
+    },
+}
 
 # Phase 7: Internal FastAPI ML Service Configuration
 ML_SERVICE_BASE_URL = os.environ.get('ML_SERVICE_BASE_URL', '').strip()

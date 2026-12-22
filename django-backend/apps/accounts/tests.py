@@ -518,6 +518,18 @@ class AuthTests(TestCase):
         }, format='json')
         self.assertEqual(throttled.status_code, 429)
 
+    def test_refresh_rate_limit_leaves_room_for_normal_use(self):
+        user = User.objects.create_user(email='rl@example.com', password='StrongPass!2026', name='RL')
+        token = str(RefreshToken.for_user(user))
+        for _ in range(60):
+            resp = self.client.post('/auth/refresh', {'refreshToken': token}, format='json')
+            self.assertEqual(resp.status_code, 200)
+            token = resp.data['refreshToken']
+        # A made-up forwarding header does not get around the limit
+        resp = self.client.post('/api/auth/refresh/', {'refreshToken': token}, format='json', HTTP_X_FORWARDED_FOR='9.9.9.9')
+        self.assertEqual(resp.status_code, 429)
+        self.assertEqual(self.client.post(self.login_url, {'email': 'x@example.com', 'password': 'x'}, format='json').status_code, 401)
+
     def test_user_directory_requires_auth_excludes_inactive_and_omits_credentials(self):
         u_active = User.objects.create_user(email='dir_active@example.com', password='StrongPass!2026', name='Active User')
         User.objects.create_user(email='dir_inactive@example.com', password='StrongPass!2026', name='Inactive User', is_active=False)

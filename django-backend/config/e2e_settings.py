@@ -24,4 +24,7 @@ ML_SERVICE_BASE_URL = os.environ['E2E_ML_URL']
 ML_SERVICE_API_KEY = os.environ['E2E_ML_KEY']
 ML_SERVICE_TIMEOUT_SECONDS = 5.0
 # The tests register and log in more often than a person would
-REST_FRAMEWORK = {**REST_FRAMEWORK, 'DEFAULT_THROTTLE_RATES': {'auth_login': '1000/minute', 'auth_register': '1000/minute'}}
+REST_FRAMEWORK = {
+    **REST_FRAMEWORK,
+    'DEFAULT_THROTTLE_RATES': dict.fromkeys(REST_FRAMEWORK['DEFAULT_THROTTLE_RATES'], '1000/minute'),
+}

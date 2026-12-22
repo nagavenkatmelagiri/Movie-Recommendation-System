@@ -95,7 +95,7 @@ class MovieAPITests(TestCase):
         self.assertEqual([item['movieId'] for item in resp.data], [m2.movie_id, m1.movie_id, m3.movie_id])
         expected_keys = {
             'movieId', 'title', 'genre', 'releaseYear', 'posterUrl',
-            'overview', 'movielensId', 'tmdbId', 'averageRating', 'ratingCount',
+            'overview', 'movielensId', 'tmdbId', 'trailerKey', 'averageRating', 'ratingCount',
         }
         self.assertEqual(set(resp.data[0].keys()), expected_keys)
         self.assertEqual(resp.data[0]['averageRating'], 4.5)

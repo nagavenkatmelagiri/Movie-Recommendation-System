@@ -131,6 +131,26 @@ class ImportMovieLensTests(TestCase):
         self.assertEqual(set(Rating.objects.values_list('movie_id', flat=True)), {toy.pk, gone.pk, moved.pk})
 
     @override_settings(ML_SERVICE_BASE_URL='http://ml.test', ML_SERVICE_API_KEY='key')
+    def test_tmdb_ids_are_filled_in_once_and_never_taken_from_another_movie(self):
+        self.run_import()
+        own = Movie.objects.create(title='Local Film', release_year=2024, tmdb_id=50)
+        Movie.objects.filter(movielens_id=73).update(tmdb_id=7)
+        self.write(
+            'movieId,title,genres,tmdbId\n1,Toy Story (1995),Comedy,862\n73,"Misérables, Les (1995)",Drama,8\n'
+            '80,Same (2001),Drama,862\n81,Taken (2002),Drama,50\n82,None (2003),Drama,\n83,New (2004),Drama,99\n'
+        )
+        out, _ = self.run_import()
+        self.assertIn('created 4, updated 1, skipped 1', out)
+        ids = dict(Movie.objects.filter(movielens_id__isnull=False).values_list('movielens_id', 'tmdb_id'))
+        self.assertEqual(ids, {1: 862, 73: 7, 80: None, 81: None, 82: None, 83: 99, 152711: None})
+        own.refresh_from_db()
+        self.assertEqual(own.tmdb_id, 50)
+        self.assertIn('created 0, updated 0, skipped 6', self.run_import()[0])
+
+        self.write('movieId,title,genres,tmdbId\n1,Toy Story (1995),Comedy,8.5\n')
+        with self.assertRaisesMessage(CommandError, 'TMDB ID'):
+            self.run_import()
+
     def test_import_from_the_recommendation_service(self):
         def run(payload):
             answer = BytesIO(payload if isinstance(payload, bytes) else json.dumps(payload).encode())

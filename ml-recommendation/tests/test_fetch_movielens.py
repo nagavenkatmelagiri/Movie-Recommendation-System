@@ -38,6 +38,7 @@ def archive(tmp_path, monkeypatch):
         out.writestr("ml-32m/movies.csv", pd.DataFrame(movies, columns=["movieId", "title", "genres"]).to_csv(index=False))
         out.writestr("ml-32m/ratings.csv", pd.DataFrame(
             sorted(ratings), columns=["userId", "movieId", "rating", "timestamp"]).to_csv(index=False))
+        out.writestr("ml-32m/links.csv", "movieId,imdbId,tmdbId\n1,0114709,862\n2,1160419,438631\n3,0000001,\n6,0407304,74\n8,1,9\n")
         out.writestr("ml-32m/README.txt", "The licence")
     return path
 
@@ -51,6 +52,7 @@ def test_the_rules_choose_films_and_users(archive, tmp_path):
     assert movies["movieId"].tolist() == [1, 2, 3, 6, 8, 9]
     assert movies["title"].tolist()[1:3] == ["Dune (2021)", '"Quoted", The (서울) (2019)']
     assert movies["genres"].tolist()[1:3] == ["Action|Sci-Fi", "(no genres listed)"]
+    assert movies["tmdbId"].tolist() == ["862", "438631", "", "74", "9", ""]
     assert set(ratings["movieId"]) <= set(movies["movieId"])
     assert ratings["rating"].isin([0.5, 1.5, 2.5, 3.5, 4.5]).all()
     users = ratings["userId"].unique()

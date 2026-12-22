@@ -128,6 +128,7 @@ Verified against the Spring Boot source files in `springboot-backend/movie-recom
       "overview": "Movie description",
       "movielensId": null,
       "tmdbId": null,
+      "trailerKey": null,
       "averageRating": 4.5,
       "ratingCount": 2
     }

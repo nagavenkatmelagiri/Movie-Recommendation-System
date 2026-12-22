@@ -14,7 +14,7 @@ No film or user is picked by hand, and the same archive always gives the same fi
 to the data are that the timestamps, the unused user IDs and "IMAX", which is not a genre, are left out.
 
 The licence allows sharing the data, also changed, under the same conditions, so its text is saved
-next to the files. It forbids commercial use without permission.
+next to the files. Each film also gets its TMDB ID from links.csv, for posters. The licence forbids commercial use without permission.
 """
 import argparse
 import csv
@@ -76,6 +76,9 @@ def select(archive_path: Path, folder: Path) -> dict:
     with zipfile.ZipFile(archive_path) as archive:
         with archive.open("ml-32m/movies.csv") as file:
             films = pd.read_csv(file, keep_default_na=False)
+        with archive.open("ml-32m/links.csv") as file:
+            links = pd.read_csv(file, usecols=["movieId", "tmdbId"], dtype={"tmdbId": "Int64"})
+        films = films.merge(links, on="movieId", how="left")
         licence = archive.read("ml-32m/README.txt")
 
         film_counts = np.zeros(films["movieId"].max() + 1, dtype=np.int64)
@@ -128,7 +131,7 @@ def select(archive_path: Path, folder: Path) -> dict:
         "films_per_decade": {f"{decade}s": int(n) for decade, n in (years // 10 * 10).value_counts().sort_index().items()},
     }
     folder.mkdir(parents=True, exist_ok=True)
-    films[["movieId", "title", "genres"]].to_csv(
+    films[["movieId", "title", "genres", "tmdbId"]].to_csv(
         folder / "movies.csv", index=False, encoding="utf-8", lineterminator="\n", quoting=csv.QUOTE_MINIMAL
     )
     ratings.to_csv(folder / "ratings.csv", index=False, lineterminator="\n")

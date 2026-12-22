@@ -10,5 +10,7 @@ python manage.py migrate --noinput
     [ "$tries" -ge 40 ] && echo "The movies were not imported. The next start tries again." && break
     sleep 30
   done
+  # Posters and trailers. Every start continues where the last one stopped, and renews old data.
+  python manage.py fetch_posters --if-key || true
 ) &
 exec gunicorn config.wsgi:application

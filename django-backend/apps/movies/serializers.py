@@ -21,6 +21,7 @@ class MovieSerializer(serializers.ModelSerializer):
         max_value=2147483647,
     )
     tmdbId = serializers.IntegerField(source='tmdb_id', required=False, allow_null=True)
+    trailerKey = serializers.CharField(source='shown_trailer_key', read_only=True)
     averageRating = serializers.SerializerMethodField()
     ratingCount = serializers.SerializerMethodField()
 
@@ -35,10 +36,17 @@ class MovieSerializer(serializers.ModelSerializer):
             'overview',
             'movielensId',
             'tmdbId',
+            'trailerKey',
             'averageRating',
             'ratingCount',
         )
         read_only_fields = ('movieId', 'averageRating', 'ratingCount')
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        data['posterUrl'] = instance.shown_poster_url
+        data['overview'] = instance.shown_overview
+        return data
 
     def get_averageRating(self, obj):
         val = getattr(obj, 'average_rating', None)

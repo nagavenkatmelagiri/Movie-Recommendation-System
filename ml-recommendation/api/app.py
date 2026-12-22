@@ -62,12 +62,17 @@ class RecommendationItem(BaseModel):
     averageRating: float = Field(..., ge=0.0, le=5.0)
 
 
+class CatalogItem(RecommendationItem):
+    tmdbId: int | None = Field(default=None, gt=0)
+
+
 class AiRecommendationItem(RecommendationItem):
     matchScore: int = Field(..., ge=0, le=100)
     rationale: str = Field(..., min_length=1)
 
 
 _RECOMMENDATION_LIST_ADAPTER = TypeAdapter(list[RecommendationItem])
+_CATALOG_ADAPTER = TypeAdapter(list[CatalogItem])
 _AI_RECOMMENDATION_LIST_ADAPTER = TypeAdapter(list[AiRecommendationItem])
 
 
@@ -218,7 +223,7 @@ def catalog():
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Recommendation model is currently unavailable.",
         )
-    return _validate_output(_RECOMMENDATION_LIST_ADAPTER, raw, "catalog")
+    return _validate_output(_CATALOG_ADAPTER, raw, "catalog")
 
 
 @app.get("/search", dependencies=[Depends(verify_ml_service_key)])

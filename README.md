@@ -174,5 +174,20 @@ saved next to the data as `README.txt`. In short:
 > ACM Transactions on Interactive Intelligent Systems (TiiS) 5, 4, Article 19 (December 2015),
 > 19 pages. https://doi.org/10.1145/2827872
 
-If you set a TMDB key, posters and trailers come from TMDB: this product uses the TMDB API but is not
-endorsed or certified by TMDB.
+## Posters and trailers from TMDB
+
+This product uses the TMDB API but is not endorsed or certified by TMDB. Posters are optional: without a
+key, films show a drawn cover. Get a free key at https://www.themoviedb.org/settings/api, then double-click
+`add-posters.cmd`. It asks for the key, saves it in `django-backend/.env` and gets posters, descriptions and
+trailers. Or put `TMDB_API_KEY` there yourself and run:
+
+```powershell
+cd django-backend; .\venv\Scripts\python.exe manage.py fetch_posters
+```
+
+- The key stays with Django and never reaches the website.
+- Films are matched only by the TMDB ID that MovieLens gives them. What an admin entered always wins.
+- TMDB's [terms](https://www.themoviedb.org/api-terms-of-use) (read on 22 December 2026) allow free
+  non-commercial use with their logo and notice, forbid training AI with their data, and allow keeping it
+  for at most 6 months. So `fetch_posters`, which `start-site.cmd` runs at each start, renews data after 150 days, and the site
+  hides it after 180. `fetch_posters --remove` deletes all of it.

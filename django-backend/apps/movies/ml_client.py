@@ -156,6 +156,7 @@ def _validate_catalog(payload: Any) -> list[dict[str, Any]]:
             and isinstance(item.get('title'), str)
             and isinstance(item.get('genres'), list)
             and all(isinstance(genre, str) for genre in item['genres'])
+            and (item.get('tmdbId') is None or _is_valid_positive_int(item['tmdbId']))
         )
 
     if not isinstance(payload, list) or not all(is_movie(item) for item in payload):
@@ -264,7 +265,7 @@ def get_profile_recommendations(
 
 
 def get_catalog() -> list[dict[str, Any]]:
-    """All movies that the service can recommend: movieId (MovieLens), title and genres."""
+    """All movies that the service can recommend: movieId (MovieLens), title, genres and tmdbId."""
     return _request_json('GET', '/catalog', category='ml.catalog', validate=_validate_catalog, min_timeout=60)
 
 

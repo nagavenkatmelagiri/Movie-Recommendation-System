@@ -44,6 +44,9 @@ services:
         generateValue: true
       - key: DATABASE_URL
         sync: false
+      # For posters. Without a TMDB key, enter: none
+      - key: TMDB_API_KEY
+        sync: false
       - key: DEBUG
         value: "False"
       - key: HTTPS_ONLY
@@ -87,7 +90,7 @@ services:
     headers:
       - path: /*
         name: Content-Security-Policy
-        value: "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: https:; connect-src 'self' https://*.onrender.com https://api.themoviedb.org; frame-src https://www.youtube.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+        value: "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: https:; connect-src 'self' https://*.onrender.com; frame-src https://www.youtube.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
       - path: /*
         name: X-Content-Type-Options
         value: nosniff

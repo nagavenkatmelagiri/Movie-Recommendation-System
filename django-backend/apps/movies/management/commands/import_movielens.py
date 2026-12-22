@@ -18,13 +18,13 @@ MAX_TITLE = Movie._meta.get_field('title').max_length
 
 
 def read_movies_file(path):
-    """The rows of a MovieLens movies.csv as (MovieLens ID, title, genres), and where each one is."""
+    """The rows of a MovieLens movies.csv as (MovieLens ID, title, genres, TMDB ID), and where each one is."""
     with path.open(encoding='utf-8-sig', newline='') as file:
         reader = csv.DictReader(file)
         if not {'movieId', 'title', 'genres'} <= set(reader.fieldnames or ()):
             raise CommandError(f'{path.name} is not a MovieLens movies.csv: it needs movieId, title and genres.')
         for row in reader:
-            yield f'{path.name} line {reader.line_num}', row['movieId'], row['title'], row['genres']
+            yield f'{path.name} line {reader.line_num}', row['movieId'], row['title'], row['genres'], row.get('tmdbId')
 
 
 def read_ml_service():
@@ -34,16 +34,18 @@ def read_ml_service():
     except MLServiceError as exc:
         raise CommandError(f'The movies could not be read from the recommendation service: {exc}') from exc
     for number, movie in enumerate(movies, start=1):
-        yield f'Movie {number} of the service', str(movie['movieId']), movie['title'], '|'.join(movie['genres'])
+        yield f'Movie {number} of the service', str(movie['movieId']), movie['title'], '|'.join(movie['genres']), movie.get('tmdbId')
 
 
 def build_movies(rows):
     """Movies by MovieLens ID, and the titles without a year. Raises CommandError for anything malformed."""
-    movies, without_year = {}, []
-    for place, movielens_id, title, genres in rows:
+    movies, without_year, tmdb_ids = {}, [], set()
+    for place, movielens_id, title, genres, tmdb_id in rows:
         title = (title or '').strip()
         if not re.fullmatch(r'[1-9][0-9]*', movielens_id or '') or not title or genres is None or len(title) > MAX_TITLE:
             raise CommandError(f'{place} is not in the MovieLens format.')
+        if tmdb_id and not re.fullmatch(r'[1-9][0-9]{0,8}', str(tmdb_id)):
+            raise CommandError(f'{place} has a TMDB ID that is not a number.')
         movielens_id = int(movielens_id)
         if movielens_id in movies:
             raise CommandError(f'{place} repeats MovieLens ID {movielens_id}.')
@@ -52,8 +54,12 @@ def build_movies(rows):
             without_year.append(title)
             continue
         genres = genres.strip()
+        # MovieLens gives a few films the same TMDB ID. Only the first one keeps it.
+        tmdb_id = int(tmdb_id) if tmdb_id and int(tmdb_id) not in tmdb_ids else None
+        tmdb_ids.add(tmdb_id)
         movies[movielens_id] = Movie(
             movielens_id=movielens_id,
+            tmdb_id=tmdb_id,
             title=title,
             genre=genres if genres and genres != NO_GENRES else None,
             release_year=int(year.group(1)),
@@ -74,7 +80,7 @@ def shortened(items):
 class Command(BaseCommand):
     help = (
         'Add the MovieLens movies to the catalog. Safe to rerun: movies are matched on movielens_id, '
-        "nothing is deleted, and little changes in existing movies: an empty genre is filled in, a film that "
+        "nothing is deleted, and little changes in existing movies: an empty genre or TMDB ID is filled in, a film that "
         'has a new MovieLens ID gets it, and the genre "Children\'s" of older datasets becomes "Children". '
         'MovieLens users and ratings are not imported.'
     )
@@ -126,10 +132,19 @@ class Command(BaseCommand):
                     movie.movielens_id = new_id
                     del to_create[new_id]
                     moved.append(movie)
+            # A TMDB ID belongs to one movie, and one that is already there stays
+            taken = set(Movie.objects.filter(tmdb_id__isnull=False).values_list('tmdb_id', flat=True))
+            for movie in to_create.values():
+                if movie.tmdb_id in taken:
+                    movie.tmdb_id = None
             to_update = []
-            for ml_id, movie in existing.items():
-                if not movie.genre and dataset[ml_id].genre:
-                    movie.genre = dataset[ml_id].genre
+            for movie in [*existing.values(), *moved]:
+                source = dataset[movie.movielens_id]
+                new_genre = source.genre if not movie.genre else None
+                new_tmdb_id = source.tmdb_id if not movie.tmdb_id and source.tmdb_id not in taken else None
+                if new_genre or new_tmdb_id:
+                    movie.genre = new_genre or movie.genre
+                    movie.tmdb_id = new_tmdb_id or movie.tmdb_id
                     to_update.append(movie)
             renamed = Movie.objects.filter(genre__contains="Children's")
             renamed_count = renamed.count()
@@ -150,7 +165,7 @@ class Command(BaseCommand):
 
             if not options['dry_run']:
                 Movie.objects.bulk_create(to_create.values(), batch_size=1000)
-                Movie.objects.bulk_update(to_update, ['genre'], batch_size=1000)
+                Movie.objects.bulk_update(to_update, ['genre', 'tmdb_id'], batch_size=1000)
                 Movie.objects.bulk_update(moved, ['movielens_id'], batch_size=1000)
                 renamed.update(genre=Replace(F('genre'), Value("Children's"), Value('Children')))
 
@@ -173,5 +188,5 @@ class Command(BaseCommand):
         prefix = 'Dry run, nothing saved. ' if options['dry_run'] else ''
         self.stdout.write(self.style.SUCCESS(
             f'{prefix}Read {len(dataset)} movies: created {len(to_create)}, updated {len(to_update)}, '
-            f'skipped {len(dataset) - len(to_create) - len(to_update) - len(moved)}.'
+            f'skipped {len(dataset) - len(to_create) - len({m.movie_id for m in to_update + moved})}.'
         ))

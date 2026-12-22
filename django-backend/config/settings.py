@@ -205,6 +205,9 @@ SIMPLE_JWT = {
     'USER_ID_CLAIM': 'user_id',
 }
 
+# For fetch_posters. Only Django uses it; browsers never get it.
+TMDB_API_KEY = os.environ.get('TMDB_API_KEY', '').strip()
+
 CORS_ALLOWED_ORIGINS = env_list('CORS_ALLOWED_ORIGINS')
 # Needed for the Django admin behind an HTTPS proxy, such as https://api.example.com
 CSRF_TRUSTED_ORIGINS = env_list('CSRF_TRUSTED_ORIGINS')

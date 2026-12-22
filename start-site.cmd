@@ -9,5 +9,7 @@ set "VITE_API_BASE_URL=http://127.0.0.1:8180"
 start "MovieZone 1 - Recommendations" /d ml-recommendation cmd /k venv\Scripts\python.exe -m uvicorn api.app:app --host 127.0.0.1 --port 8001
 start "MovieZone 2 - Django" /d django-backend cmd /k venv\Scripts\python.exe manage.py runserver 127.0.0.1:8180
 start "MovieZone 3 - Website" /d react-frontend cmd /k npm run dev -- --port 5180 --strictPort
+rem Gets new posters and renews old ones, if add-posters.cmd has saved a TMDB key. Closes by itself.
+start "MovieZone - Posters" /min /d django-backend venv\Scripts\python.exe manage.py fetch_posters --if-key
 timeout /t 8 /nobreak >nul
 start "" http://localhost:5180

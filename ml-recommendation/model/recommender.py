@@ -71,7 +71,9 @@ def _load_artifacts(dataset_dir: Path | None = None) -> RecommenderArtifacts:
 
 def _build_artifacts(ratings_path: Path, movies_path: Path) -> RecommenderArtifacts:
     # keep_default_na: a film may be called "Null" or "NaN"
-    movies = pd.read_csv(movies_path, usecols=["movieId", "title", "genres"], keep_default_na=False)
+    movies = pd.read_csv(movies_path, usecols=lambda name: name in {"movieId", "title", "genres", "tmdbId"}, keep_default_na=False)
+    tmdb_ids = movies["tmdbId"] if "tmdbId" in movies else pd.Series(0, index=movies.index)
+    movies["tmdbId"] = pd.to_numeric(tmdb_ids, errors="coerce").fillna(0).astype(np.int32)
     movies["genres"] = movies["genres"].map(lambda names: [g for g in names.split("|") if g and g != NO_GENRES])
     movies["genres_str"] = movies["genres"].str.join(" ")
     movies["releaseYear"] = (
@@ -214,7 +216,10 @@ def _movie_records(state: RecommenderArtifacts, positions: Any) -> list[dict[str
 def all_movies() -> list[dict[str, Any]]:
     """Every movie that can be recommended. Django can fill its catalog from this."""
     state = get_model_state()
-    return _movie_records(state, np.arange(len(state.movie_ids)))
+    records = _movie_records(state, np.arange(len(state.movie_ids)))
+    for record, tmdb_id in zip(records, state.movies["tmdbId"].tolist()):
+        record["tmdbId"] = tmdb_id or None
+    return records
 
 
 def hybrid_recommend(user_id: int, top_n: int = 10) -> list[dict[str, Any]]:

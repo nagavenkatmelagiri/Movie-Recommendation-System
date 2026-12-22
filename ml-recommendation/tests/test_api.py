@@ -289,6 +289,7 @@ def test_catalog_lists_every_movie_of_the_model(client, sample_model_state):
     assert resp.status_code == 200
     assert [movie["movieId"] for movie in resp.json()] == [1, 2, 3, 4, 5]
     assert resp.json()[0]["genres"] == ["Animation", "Children", "Comedy"]
+    assert resp.json()[0]["tmdbId"] is None  # this dataset has no such column
 
 
 def test_catalog_without_a_model_is_unavailable(client, monkeypatch, tmp_path):

@@ -117,7 +117,8 @@ exact address of `moviezone-api`, then sync the Blueprint.
 
 ## Updating, stopping and removing
 
-- **Update:** nothing deploys by itself. After pushing to `main`, click **Manual Deploy** on the service.
+- **Update:** new code doesn't deploy by itself. After pushing to `main`, click **Manual Deploy** on the
+  service. The exception is `render.yaml`: Render applies its changes as soon as they are on `main`.
 - **Go back:** in the service's list of deploys, choose an earlier one and click **Rollback**. The
   database isn't rolled back.
 - **Pause:** click **Suspend** in the settings of a service.

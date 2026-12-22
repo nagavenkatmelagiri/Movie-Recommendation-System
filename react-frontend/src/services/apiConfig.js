@@ -6,7 +6,10 @@ import {
   updateAccessToken,
 } from "./authStorage.js";
 
-const rawBaseUrl = import.meta?.env?.VITE_API_BASE_URL || "http://localhost:8000";
+// Vite fills in import.meta.env; plain Node, which runs the tests, has none.
+const env = import.meta.env || {};
+// localhost is for development only: vite.config.mjs stops a production build without the variable.
+const rawBaseUrl = env.VITE_API_BASE_URL || "http://localhost:8000";
 export const API_BASE_URL = String(rawBaseUrl).replace(/\/+$/, "");
 
 export const api = axios.create({
@@ -104,6 +107,10 @@ api.interceptors.response.use(
       originalRequest.headers.Authorization = `Bearer ${freshToken}`;
       return api(originalRequest);
     } catch (refreshError) {
+      // A busy or unreachable server says nothing about the session, so keep it
+      const refreshStatus = refreshError?.response?.status;
+      const isTemporary = refreshStatus ? refreshStatus === 429 || refreshStatus >= 500 : axios.isAxiosError(refreshError);
+      if (isTemporary) return Promise.reject(refreshError);
       clearAuthSession();
       if (onAuthFailureCallback) onAuthFailureCallback();
       return Promise.reject(refreshError);

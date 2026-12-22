@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { createServer } from "vite";
+import { createServer, resolveConfig } from "vite";
 
 // Renders real components to HTML through Vite. Effects do not run in this mode.
 const vite = await createServer({
@@ -13,14 +13,6 @@ const vite = await createServer({
   cacheDir: path.join(os.tmpdir(), `moviezone-vite-tests-${process.pid}`),
   server: { middlewareMode: true, hmr: false, ws: false, watch: null },
   optimizeDeps: { noDiscovery: true, include: [] },
-  plugins: [
-    {
-      // Vite's module runner rejects the optional-chained form that apiConfig.js needs under plain Node.
-      name: "plain-import-meta-env",
-      enforce: "pre",
-      transform: (code) => code.replaceAll("import.meta?.env?.", "import.meta.env."),
-    },
-  ],
 });
 test.after(() => vite.close());
 
@@ -176,4 +168,22 @@ test("A5: the dialog starts from the user's own entry and ignores a friend's sta
   assert.match(friends, /<option value="PLAN_TO_WATCH" selected="">/);
   const unrated = await render(MODAL, { movie: { ...entry, userId: 2, userRating: 0 }, userId: "1", onClose() {} });
   assert.equal(friends, unrated);
+});
+
+test("D-2: the browser gets VITE_API_BASE_URL, and a production build without it stops", async () => {
+  const { code } = await vite.transformRequest("/src/services/apiConfig.js");
+  assert.match(code, /import\.meta\.env/); // Vite does not replace the optional-chained form
+
+  const configFile = new URL("../vite.config.mjs", import.meta.url).pathname.replace(/^\/(\w:)/, "$1");
+  const before = process.env.VITE_API_BASE_URL;
+  try {
+    process.env.VITE_API_BASE_URL = "";
+    await assert.rejects(resolveConfig({ configFile }, "build", "production"), /VITE_API_BASE_URL is not set/);
+    await resolveConfig({ configFile }, "serve");
+    process.env.VITE_API_BASE_URL = "https://api.example.com";
+    await resolveConfig({ configFile }, "build", "production");
+  } finally {
+    if (before === undefined) delete process.env.VITE_API_BASE_URL;
+    else process.env.VITE_API_BASE_URL = before;
+  }
 });

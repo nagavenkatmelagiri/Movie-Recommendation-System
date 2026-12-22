@@ -1,26 +1,17 @@
-import os from "node:os";
+import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
-const API_SETTING = "import.meta?.env?.VITE_API_BASE_URL";
+const root = path.resolve(import.meta.dirname, "..");
+
+// Serve the production build with the security policy that nginx sends
+const policy = fs.readFileSync(path.join(root, "nginx.conf"), "utf8").match(/Content-Security-Policy "([^"]+)"/)[1];
 
 export default defineConfig({
-  root: path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."),
-  cacheDir: path.join(os.tmpdir(), "moviezone-e2e-vite"),
-  server: { hmr: false },
-  plugins: [
-    {
-      // The app does not read VITE_API_BASE_URL in the browser yet, so put the test API's address in here.
-      name: "e2e-api-address",
-      enforce: "pre",
-      transform(code, id) {
-        if (!id.includes("/services/apiConfig.js")) return null;
-        if (!code.includes(API_SETTING)) throw new Error(`${API_SETTING} was not found in apiConfig.js`);
-        return code.replace(API_SETTING, JSON.stringify(process.env.E2E_API_URL));
-      },
-    },
-    react(),
-  ],
+  root,
+  plugins: [react()],
+  preview: {
+    headers: { "Content-Security-Policy": policy.replace("${API_ORIGIN}", process.env.VITE_API_BASE_URL) },
+  },
 });

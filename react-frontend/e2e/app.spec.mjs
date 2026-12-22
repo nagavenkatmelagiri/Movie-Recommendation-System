@@ -36,6 +36,27 @@ test("register, log in and log out", async ({ page }) => {
   await expect(page).toHaveURL(/\/auth/);
 });
 
+test("the security policy allows the hosts the site uses and blocks others", async ({ context }) => {
+  const page = await context.newPage(); // not the `page` fixture, which fails on blocked content
+  await page.goto("/auth");
+  const blocked = await page.evaluate(async () => {
+    const found = [];
+    document.addEventListener("securitypolicyviolation", (event) => found.push(new URL(event.blockedURI).host));
+    const add = (tag, props) => document.body.append(Object.assign(document.createElement(tag), props));
+    for (const host of ["image.tmdb.org", "m.media-amazon.com", "upload.wikimedia.org", "images.unsplash.com"]) {
+      add("img", { src: `https://${host}/x.jpg` });
+    }
+    for (const host of ["www.youtube.com", "frames.example"]) add("iframe", { src: `https://${host}/embed/x` });
+    for (const host of ["fonts.googleapis.com", "styles.example"]) add("link", { rel: "stylesheet", href: `https://${host}/x` });
+    for (const host of ["fonts.gstatic.com", "fonts.example"]) await new FontFace("X", `url(https://${host}/x)`).load().catch(() => {});
+    for (const host of ["api.themoviedb.org", "data.example"]) await fetch(`https://${host}/x`).catch(() => {});
+    add("script", { src: "https://scripts.example/x.js" });
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    return found.sort();
+  });
+  expect(blocked).toEqual(["data.example", "fonts.example", "frames.example", "scripts.example", "styles.example"]);
+});
+
 test("browse the catalog by page, search and filters", async ({ page, request }) => {
   const user = await createUser(request, "Browser");
   const listRequests = [];

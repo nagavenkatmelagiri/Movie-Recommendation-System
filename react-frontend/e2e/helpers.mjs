@@ -14,10 +14,13 @@ export const test = base.extend({
     );
     await use(context);
   },
-  // Every test fails on an uncaught error in the page
+  // Every test fails on an uncaught error in the page, or if the security policy blocks something
   page: async ({ page }, use) => {
     const errors = [];
     page.on("pageerror", (error) => errors.push(error));
+    page.on("console", (message) => {
+      if (message.type() === "error" && message.text().includes("Content Security Policy")) errors.push(message.text());
+    });
     await use(page);
     expect(errors).toEqual([]);
   },

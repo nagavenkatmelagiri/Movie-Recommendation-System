@@ -632,3 +632,20 @@ test("D4: Expired access token during logout refreshes, sends rotated refresh to
     restore3();
   }
 });
+
+test("E: a busy or unreachable server does not log the user out when the token is refreshed", async () => {
+  for (const refreshStatus of [429, 503, null]) {
+    authStorage.setAuthSession({ token: "expired", refreshToken: "still-good", userId: 1, email: "u@example.com", role: "USER" });
+    const restore = withMockAdapter(async (config) => {
+      const failed = makeAxiosError(config, config.url.endsWith("/auth/refresh") ? refreshStatus : 401, {});
+      if (config.url.endsWith("/auth/refresh") && !refreshStatus) failed.response = undefined;
+      throw failed;
+    });
+    try {
+      await assert.rejects(() => movieService.getMovies());
+      assert.equal(authStorage.getRefreshToken(), "still-good");
+    } finally {
+      restore();
+    }
+  }
+});

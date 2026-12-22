@@ -1,7 +1,7 @@
 /**
  * Runs the browser tests: npm run test:e2e [-- playwright arguments]
  *
- * Starts Django, the recommendation service and Vite on free ports with a temporary
+ * Builds the site for production, starts it, Django and the recommendation service on free ports with a temporary
  * database, runs Playwright, then stops everything and drops the database.
  */
 import { spawn, spawnSync } from "node:child_process";
@@ -40,6 +40,7 @@ const freePort = () =>
 const [apiPort, apiNoMlPort, mlPort, closedPort, webPort] = await Promise.all(Array.from({ length: 5 }, freePort));
 const url = (port) => `http://127.0.0.1:${port}`;
 const datasetDir = fs.mkdtempSync(path.join(os.tmpdir(), "moviezone-e2e-"));
+const buildDir = fs.mkdtempSync(path.join(os.tmpdir(), "moviezone-e2e-build-"));
 const mlKey = randomBytes(24).toString("hex");
 const env = {
   ...process.env,
@@ -51,6 +52,8 @@ const env = {
   E2E_ML_KEY: mlKey,
   E2E_PASSWORD: `E2e-${randomBytes(12).toString("hex")}`,
   E2E_API_URL: url(apiPort),
+  VITE_API_BASE_URL: url(apiPort),
+  VITE_TMDB_API_KEY: "",
   E2E_API_WITHOUT_ML_URL: url(apiNoMlPort),
   E2E_WEB_URL: url(webPort),
 };
@@ -94,7 +97,7 @@ function cleanUp() {
     if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"]);
     else child.kill();
   }
-  fs.rmSync(datasetDir, { recursive: true, force: true });
+  for (const dir of [datasetDir, buildDir]) fs.rmSync(dir, { recursive: true, force: true });
   try {
     database("drop");
   } catch (error) {
@@ -118,9 +121,12 @@ try {
     cwd: ml,
     env: { ...process.env, ML_SERVICE_API_KEY: mlKey, ML_DATASET_DIR: datasetDir, ML_LOAD_ON_STARTUP: "true" },
   });
+  const vite = path.join(here, "../node_modules/vite/bin/vite.js");
+  const viteOptions = ["--config", path.join(here, "vite.config.mjs"), "--outDir", buildDir];
+  const build = spawnSync(process.execPath, [vite, "build", "--emptyOutDir", "--logLevel", "warn", ...viteOptions], { env, stdio: "inherit" });
+  if (build.status !== 0) throw new Error("The production build failed");
   start("Vite", process.execPath, [
-    path.join(here, "../node_modules/vite/bin/vite.js"),
-    "--config", path.join(here, "vite.config.mjs"),
+    vite, "preview", ...viteOptions,
     "--host", "127.0.0.1", "--port", String(webPort), "--strictPort",
   ]);
   await Promise.all([

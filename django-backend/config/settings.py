@@ -29,12 +29,13 @@ def env_list(name):
 
 DEBUG = os.environ.get('DEBUG', 'False') == 'True'
 
-# The same rules as Django's own deployment check, but here they stop the server from starting.
+# Like Django's own deployment check, but this stops the server from starting. 43 characters hold
+# 256 random bits in base64, which is what hosting services generate; Django's check asks for 50.
 if not DEBUG and (
-    len(SECRET_KEY) < 50 or len(set(SECRET_KEY)) < 5 or SECRET_KEY.startswith('django-insecure-')
+    len(SECRET_KEY) < 43 or len(set(SECRET_KEY)) < 5 or SECRET_KEY.startswith('django-insecure-')
 ):
     raise ImproperlyConfigured(
-        "DJANGO_SECRET_KEY is not safe for production. Use a random key of at least 50 characters, or set "
+        "DJANGO_SECRET_KEY is not safe for production. Use a random key of at least 43 characters, or set "
         "DEBUG=True for local development."
     )
 
@@ -225,3 +226,5 @@ LOGGING = {
 ML_SERVICE_BASE_URL = os.environ.get('ML_SERVICE_BASE_URL', '').strip()
 ML_SERVICE_API_KEY = os.environ.get('ML_SERVICE_API_KEY', '').strip()
 ML_SERVICE_TIMEOUT_SECONDS = float(os.environ.get('ML_SERVICE_TIMEOUT_SECONDS', '5.0'))
+# On free hosting the service goes to sleep: say "warming up" when it does not answer
+ML_SERVICE_SLEEPS = env_flag('ML_SERVICE_SLEEPS', False)

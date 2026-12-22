@@ -65,12 +65,12 @@ def test_health_endpoint_does_not_load_model(client):
 
 def test_ready_endpoint_reflects_model_state_without_exposing_paths(client, sample_model_state):
     recommender.reset_model_state()
-    not_ready = client.get("/ready")
+    not_ready = client.get("/ready", headers=_auth_headers())
     assert not_ready.status_code == 503
     assert not_ready.json() == {"status": "not_ready", "model_loaded": False}
 
     recommender.set_model_state(sample_model_state)
-    ready = client.get("/ready")
+    ready = client.get("/ready", headers=_auth_headers())
     assert ready.status_code == 200
     assert ready.json() == {"status": "ready", "model_loaded": True}
 
@@ -248,7 +248,7 @@ def test_model_loads_in_background_at_startup(sample_model_state, monkeypatch):
     with TestClient(app) as started:
         # While loading: alive, honestly not ready, and requests answer at once instead of waiting
         assert started.get("/health").status_code == 200
-        ready = started.get("/ready")
+        ready = started.get("/ready", headers=_auth_headers())
         assert ready.status_code == 503
         assert ready.json() == {"status": "loading", "model_loaded": False}
         for resp in (
@@ -262,9 +262,9 @@ def test_model_loads_in_background_at_startup(sample_model_state, monkeypatch):
 
         release.set()
         deadline = time.monotonic() + 10
-        while started.get("/ready").status_code != 200 and time.monotonic() < deadline:
+        while started.get("/ready", headers=_auth_headers()).status_code != 200 and time.monotonic() < deadline:
             time.sleep(0.01)
-        assert started.get("/ready").json() == {"status": "ready", "model_loaded": True}
+        assert started.get("/ready", headers=_auth_headers()).json() == {"status": "ready", "model_loaded": True}
 
 
 @pytest.mark.parametrize("ratings", [None, "not a ratings file"])
@@ -276,5 +276,15 @@ def test_missing_or_damaged_dataset_is_reported_as_unavailable(client, tmp_path,
     resp = client.get("/search?q=toy", headers=_auth_headers())
     assert resp.status_code == 503
     assert "X-ML-Model-State" not in resp.headers
-    assert client.get("/ready").json() == {"status": "not_ready", "model_loaded": False}
+    assert client.get("/ready", headers=_auth_headers()).json() == {"status": "not_ready", "model_loaded": False}
     assert client.get("/health").status_code == 200
+
+
+def test_only_the_health_check_works_without_the_key(client):
+    for route in app.routes:
+        path = route.path.replace("{user_id}", "1")
+        for method in route.methods - {"HEAD", "OPTIONS"}:
+            expected = 200 if path == "/health" else 401
+            assert client.request(method, path).status_code == expected, path
+    for path in ("/docs", "/redoc", "/openapi.json"):
+        assert client.get(path, headers=_auth_headers()).status_code == 404

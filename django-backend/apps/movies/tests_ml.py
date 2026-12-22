@@ -387,3 +387,33 @@ class DjangoMLIntegrationTests(APITestCase):
 
             self.assertEqual(ai_recommend('noir', top_n=4), [])
             self.assertTrue(mock_open.call_args[0][0].full_url.endswith('/ai-recommend'))
+
+    def test_sleeping_service_on_free_hosting_is_reported_as_warming_up(self):
+        Rating.objects.create(user=self.user, movie=self.sleep_movie(), score=5)
+        self._auth_as('ml_user@example.com')
+
+        def http(code):
+            return urllib.error.HTTPError(url='x', code=code, msg='x', hdrs={}, fp=io.BytesIO(b'<html>'))
+
+        def detail(**outcome):
+            with patch('apps.movies.ml_client.urllib.request.urlopen', **outcome):
+                resp = self.client.get(f'/ml/{self.user.user_id}')
+            return resp.status_code, 'warming up' in resp.data['detail']
+
+        asleep = (
+            {'side_effect': socket.timeout('timed out')},
+            {'side_effect': urllib.error.URLError('refused')},
+            {'side_effect': http(502)},
+            {'return_value': _FakeHTTPResponse(b'<html>starting</html>')},
+        )
+        with self.settings(ML_SERVICE_SLEEPS=True):
+            for outcome in asleep:
+                self.assertEqual(detail(**outcome), (503, True))
+            # Real faults keep their own message
+            self.assertEqual(detail(side_effect=http(500)), (503, False))
+            self.assertEqual(detail(side_effect=http(401)), (502, False))
+        for outcome in asleep:
+            self.assertFalse(detail(**outcome)[1])
+
+    def sleep_movie(self):
+        return Movie.objects.create(title='Heat (1995)', genre='Crime', release_year=1995, movielens_id=990001)

@@ -92,7 +92,11 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="MovieZone ML Recommendation API", lifespan=lifespan)
+# The service can be on the public internet, so everything except /health needs the service key and
+# the interactive documentation is off.
+app = FastAPI(
+    title="MovieZone ML Recommendation API", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None,
+)
 
 cors_origins = [
     origin.strip()
@@ -141,7 +145,7 @@ def health():
     return {"status": "ok"}
 
 
-@app.get("/ready")
+@app.get("/ready", dependencies=[Depends(verify_ml_service_key)])
 def ready():
     if is_model_ready():
         return {"status": "ready", "model_loaded": True}

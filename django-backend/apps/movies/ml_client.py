@@ -45,6 +45,13 @@ def _is_valid_positive_int(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value > 0
 
 
+def _error_or_waking_up(error: MLServiceError) -> MLServiceError:
+    """On free hosting, no usable answer most likely means that the service is asleep and now starting."""
+    if getattr(settings, 'ML_SERVICE_SLEEPS', False):
+        return MLServiceWarmingUpError('Upstream ML service is probably waking up.')
+    return error
+
+
 def _is_model_loading(exc: urllib.error.HTTPError) -> bool:
     return exc.code == 503 and (exc.headers or {}).get('X-ML-Model-State') == 'loading'
 
@@ -68,6 +75,11 @@ def _get_config() -> tuple[str, str, float]:
     return base_url, api_key, timeout
 
 
+def _headers(api_key: str) -> dict[str, str]:
+    # Hosting firewalls often block the default name of Python's urllib
+    return {'Accept': 'application/json', 'User-Agent': 'MovieZone-API', 'X-ML-Service-Key': api_key}
+
+
 def check_ml_service_health(timeout: float = 3.0) -> str:
     """
     Ask the FastAPI service for its real state. Returns one of:
@@ -75,12 +87,13 @@ def check_ml_service_health(timeout: float = 3.0) -> str:
     (it answered, but not in a way we recognise).
     """
     try:
-        base_url, _, _ = _get_config()
+        base_url, api_key, _ = _get_config()
     except MLServiceConfigError:
         return 'not_configured'
 
     try:
-        with urllib.request.urlopen(f'{base_url}/ready', timeout=timeout) as resp:
+        req = urllib.request.Request(f'{base_url}/ready', headers=_headers(api_key))
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
             return 'ready' if resp.status == 200 else 'unknown'
     except urllib.error.HTTPError as exc:
         # /ready answers 503 while the service runs without a loaded model.
@@ -146,10 +159,7 @@ def _request_json(
     if query_params:
         url = f'{url}?{urllib.parse.urlencode(query_params)}'
 
-    headers = {
-        'Accept': 'application/json',
-        'X-ML-Service-Key': api_key,
-    }
+    headers = _headers(api_key)
     data = None
     if json_body is not None:
         headers['Content-Type'] = 'application/json'
@@ -165,7 +175,7 @@ def _request_json(
     except (socket.timeout, TimeoutError):
         duration_ms = (time.monotonic() - start) * 1000
         logger.warning('ml_client category=%s outcome=timeout duration_ms=%.2f', category, duration_ms)
-        raise MLServiceTimeoutError('Upstream ML service timed out.')
+        raise _error_or_waking_up(MLServiceTimeoutError('Upstream ML service timed out.'))
     except urllib.error.HTTPError as exc:
         duration_ms = (time.monotonic() - start) * 1000
         logger.warning(
@@ -177,19 +187,20 @@ def _request_json(
         if _is_model_loading(exc):
             raise MLServiceWarmingUpError('Upstream ML service is still loading its model.')
         if 500 <= exc.code < 600:
-            raise MLServiceUnavailableError('Upstream ML service unavailable.')
+            error = MLServiceUnavailableError('Upstream ML service unavailable.')
+            raise error if exc.code == 500 else _error_or_waking_up(error)
         raise MLServiceBadResponseError('Upstream ML service rejected the request.')
     except urllib.error.URLError as exc:
         duration_ms = (time.monotonic() - start) * 1000
         if isinstance(exc.reason, (socket.timeout, TimeoutError)):
             logger.warning('ml_client category=%s outcome=timeout duration_ms=%.2f', category, duration_ms)
-            raise MLServiceTimeoutError('Upstream ML service timed out.')
+            raise _error_or_waking_up(MLServiceTimeoutError('Upstream ML service timed out.'))
         logger.warning('ml_client category=%s outcome=connection_error duration_ms=%.2f', category, duration_ms)
-        raise MLServiceUnavailableError('Upstream ML service connection failed.')
+        raise _error_or_waking_up(MLServiceUnavailableError('Upstream ML service connection failed.'))
     except OSError:
         duration_ms = (time.monotonic() - start) * 1000
         logger.warning('ml_client category=%s outcome=connection_error duration_ms=%.2f', category, duration_ms)
-        raise MLServiceUnavailableError('Upstream ML service connection failed.')
+        raise _error_or_waking_up(MLServiceUnavailableError('Upstream ML service connection failed.'))
 
     try:
         parsed = json.loads(raw_bytes.decode('utf-8'))
@@ -201,7 +212,7 @@ def _request_json(
             status_code,
             duration_ms,
         )
-        raise MLServiceBadResponseError('Upstream ML service returned invalid JSON.')
+        raise _error_or_waking_up(MLServiceBadResponseError('Upstream ML service returned invalid JSON.'))
 
     validated = _validate_ml_items(parsed)
     duration_ms = (time.monotonic() - start) * 1000

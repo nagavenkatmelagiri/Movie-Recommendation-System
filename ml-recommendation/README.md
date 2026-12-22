@@ -7,7 +7,7 @@ Standalone FastAPI inference service wrapping the MovieLens 1M hybrid collaborat
 - **AI Recommendation Engine:** `POST /ai-recommend` uses the **word list in `model/moods.py`** (not an LLM), which maps words such as "romantic" or "feel-good" to MovieLens genres. Other meaningful words are looked up in titles; generic ones such as "good" are ignored. It also understands "not scary" and "90s". `matchScore` is the share of the request a movie satisfies (`0..100`); popularity only orders movies that fit about equally well. Movies that do not fit are left out, and if none fit, popular ones are returned with score `0` and labelled "Popular pick". Unrated movies report `averageRating: 0.0`.
 - **Startup:** The model loads in the background when the service starts (about 3 seconds from launch). Until then `/ready` and the recommendation endpoints answer `503` with the header `X-ML-Model-State: loading`, and Django tells users that recommendations are warming up.
 - **Memory & Speed:** Ratings and genres are stored as sparse matrices. Measured on Windows with the full dataset: about 170 MB resident after loading, 230 MB at peak, and under 0.1 seconds for a user with 1,000 ratings. On Windows, OpenBLAS also reserves about 1 GB of virtual memory that it does not use; set `OPENBLAS_NUM_THREADS=1` to avoid that.
-- **Network Security:** Protected endpoints require `X-ML-Service-Key` validated via constant-time `hmac.compare_digest`. Remote service-to-service traffic must use **HTTPS** or a **trusted private network**.
+- **Network Security:** Only `/health` works without the key, and the interactive documentation is off. Protected endpoints require `X-ML-Service-Key` validated via constant-time `hmac.compare_digest`. Remote service-to-service traffic must use **HTTPS** or a **trusted private network**.
 
 ## Dataset Provisioning (MovieLens 1M)
 1. **Official Source:** Download MovieLens 1M (`ml-1m.zip`) from GroupLens:
@@ -68,7 +68,7 @@ FastAPI loads `ml-recommendation/.env` automatically via `python-dotenv` (`load_
 
 ## Endpoints
 - `GET /health` — Liveness probe (`200 {"status": "ok"}`, never loads the ML model).
-- `GET /ready` — Readiness probe (`200 {"status": "ready", "model_loaded": true}` `503` with status `loading` while the model loads, or `503` with status `not_ready` if it is not loaded, for example because the dataset is missing).
+- `GET /ready` *(Protected)* — Readiness probe (`200 {"status": "ready", "model_loaded": true}` `503` with status `loading` while the model loads, or `503` with status `not_ready` if it is not loaded, for example because the dataset is missing).
 - `POST /recommend/profile` *(Protected)* — Hybrid recommendations from explicit application-user MovieLens ratings (`{"ratings": [{"movieId": 1, "rating": 5.0}], "top_n": 10}`).
 - `GET /recommend/{user_id}` *(Protected, legacy)* — Legacy MovieLens-1M dataset `userId` lookup (not used by Django application users).
 - `GET /search?q=...&limit=30` *(Protected)* — Title/genre search (`q` length `1..200`, `limit` `1..100`).
@@ -77,7 +77,7 @@ FastAPI loads `ml-recommendation/.env` automatically via `python-dotenv` (`load_
 ## Smoke Verification
 ```bash
 # 1. Right after starting: 503 with status "loading", then 200 with status "ready"
-curl -i http://127.0.0.1:8001/ready
+curl -i http://127.0.0.1:8001/ready -H "X-ML-Service-Key: <YOUR_ML_SERVICE_API_KEY>"
 
 # 2. Request recommendations for a rating profile
 curl -X POST http://127.0.0.1:8001/recommend/profile \

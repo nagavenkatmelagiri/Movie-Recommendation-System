@@ -67,12 +67,12 @@ function start(name, command, args, options = {}) {
   children.push({ name, child, log });
 }
 
-async function waitFor(name, address) {
+async function waitFor(name, address, headers) {
   const { child, log } = children.find((c) => c.name === name);
   const deadline = Date.now() + 60000;
   while (Date.now() < deadline && child.exitCode === null) {
     try {
-      if ((await fetch(address)).ok) return;
+      if ((await fetch(address, { headers })).ok) return;
     } catch {
       // not listening yet
     }
@@ -132,7 +132,7 @@ try {
   await Promise.all([
     waitFor("Django", `${url(apiPort)}/movies?page=1`),
     waitFor("Django without recommendations", `${url(apiNoMlPort)}/movies?page=1`),
-    waitFor("Recommendation service", `${url(mlPort)}/ready`),
+    waitFor("Recommendation service", `${url(mlPort)}/ready`, { "X-ML-Service-Key": mlKey }),
     waitFor("Vite", url(webPort)),
   ]);
 

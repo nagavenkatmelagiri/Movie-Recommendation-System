@@ -1,3 +1,4 @@
+from django.conf import settings
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -31,7 +32,10 @@ def _map_ml_error_response(exc: Exception) -> Response:
         )
     if isinstance(exc, MLServiceWarmingUpError):
         return Response(
-            {'detail': 'Recommendations are warming up. Please try again in a few seconds.'},
+            {'detail': 'Recommendations are warming up. ' + (
+                'This can take a minute or two, so please try again soon.'
+                if settings.ML_SERVICE_SLEEPS else 'Please try again in a few seconds.'
+            )},
             status=status.HTTP_503_SERVICE_UNAVAILABLE,
             headers={'Retry-After': '5'},
         )

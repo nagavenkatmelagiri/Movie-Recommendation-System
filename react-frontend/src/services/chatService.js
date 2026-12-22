@@ -30,3 +30,16 @@ export async function getAllUserMessages(userId, afterId = 0) {
   const res = await api.get(`/messages/user/${userId}`, afterId > 0 ? { params: { afterId } } : undefined);
   return Array.isArray(res.data) ? res.data : [];
 }
+
+/** Changes to messages that are already loaded: { reactions: [{ messageId, userId, emoji }] } */
+export async function getChatState() {
+  const res = await api.get("/messages/state");
+  return res.data;
+}
+
+/** Sets the user's reaction to a message, or removes it when `emoji` is null. */
+export async function setReaction(messageId, emoji) {
+  const url = `/messages/${messageId}/reaction`;
+  if (emoji) await api.put(url, { emoji });
+  else await api.delete(url);
+}

@@ -73,6 +73,7 @@
 [DONE] B4 Browser tests: `npm run test:e2e` in react-frontend runs the site in a real browser with a temporary database (see react-frontend/README.md)
 [DONE] D Mood search: a documented word list (`ml-recommendation/model/moods.py`) maps moods to MovieLens genres; films that do not fit are left out, and popular picks are labelled as such
 [DONE] C3 Quality check: `python -m evaluation.quality_check` in ml-recommendation measures precision@10 and mood search on the real dataset with a fixed seed
+[DONE] Chat reactions are saved: new table `message_reactions` (migration `chat.0005`), one reaction per person per message
 
 ## NOT YET MIGRATED
 

@@ -7,7 +7,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.chat.models import ChatMessage
+from apps.chat.models import ChatMessage, MessageReaction
 from apps.chat.serializers import ChatMessageCreateSerializer, ChatMessageSerializer
 
 User = get_user_model()
@@ -22,6 +22,45 @@ class ChatSendMessageView(APIView):
         msg = serializer.create_for_sender(request.user)
         msg = ChatMessage.objects.select_related('sender', 'receiver', 'shared_movie').get(id=msg.id)
         return Response(ChatMessageSerializer(msg).data, status=status.HTTP_200_OK)
+
+
+def _messages_of(user):
+    return ChatMessage.objects.filter(Q(sender=user) | Q(receiver=user))
+
+
+class ChatReactionView(APIView):
+    """The user's own reaction to one message. Only the two people in the conversation can react."""
+    permission_classes = (IsAuthenticated,)
+
+    def put(self, request, message_id):
+        message = get_object_or_404(_messages_of(request.user), id=int(message_id))
+        emoji = request.data.get('emoji') if isinstance(request.data, dict) else None
+        if emoji not in MessageReaction.EMOJIS:
+            raise ValidationError({'emoji': [f"emoji must be one of {' '.join(MessageReaction.EMOJIS)}."]})
+        reaction, _ = MessageReaction.objects.update_or_create(
+            message=message, user=request.user, defaults={'emoji': emoji},
+        )
+        return Response(_reaction_data(reaction), status=status.HTTP_200_OK)
+
+    def delete(self, request, message_id):
+        message = get_object_or_404(_messages_of(request.user), id=int(message_id))
+        MessageReaction.objects.filter(message=message, user=request.user).delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+def _reaction_data(reaction):
+    return {'messageId': reaction.message_id, 'userId': reaction.user_id, 'emoji': reaction.emoji}
+
+
+class ChatStateView(APIView):
+    """What can change about messages that were already loaded. The chat page polls this."""
+    permission_classes = (IsAuthenticated,)
+
+    def get(self, request):
+        reactions = MessageReaction.objects.filter(
+            Q(message__sender=request.user) | Q(message__receiver=request.user)
+        ).order_by('id')
+        return Response({'reactions': [_reaction_data(r) for r in reactions]}, status=status.HTTP_200_OK)
 
 
 class ChatConversationView(APIView):

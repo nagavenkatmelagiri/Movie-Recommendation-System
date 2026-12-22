@@ -4,7 +4,7 @@ from django.core.cache import cache
 from django.test import TestCase
 from rest_framework.test import APIClient
 
-from apps.chat.models import ChatMessage
+from apps.chat.models import ChatMessage, MessageReaction
 from apps.movies.models import Movie
 
 User = get_user_model()
@@ -197,3 +197,35 @@ class ChatAPITests(TestCase):
             self.assertEqual(self.client.get(f'{url}?afterId={bad}').status_code, 400, bad)
         self._auth_as('ca2@example.com')
         self.assertEqual(self.client.get(f'{url}?afterId=1').status_code, 403)
+
+    def test_reactions_one_per_person_and_only_for_the_two_people(self):
+        message = ChatMessage.objects.create(sender=self.user1, receiver=self.user2, message='Hi')
+        url = f'/messages/{message.id}/reaction'
+        self.assertEqual(self.client.put(url, {'emoji': '🔥'}, format='json').status_code, 401)
+        self.assertEqual(self.client.get('/messages/state').status_code, 401)
+
+        self.client.force_authenticate(self.user2)
+        self.assertEqual(self.client.put(url, {'emoji': '🔥'}, format='json').data,
+                         {'messageId': message.id, 'userId': self.user2.user_id, 'emoji': '🔥'})
+        self.assertEqual(self.client.put(url, {'emoji': '❤️'}, format='json').status_code, 200)  # replaces it
+        for bad in ('💣', '', None, 5, ['🔥'], 'x' * 500):
+            self.assertEqual(self.client.put(url, {'emoji': bad}, format='json').status_code, 400, bad)
+
+        self.client.force_authenticate(self.user1)
+        self.client.put(url, {'emoji': '😂'}, format='json')
+        both = [(r['userId'], r['emoji']) for r in self.client.get('/messages/state').data['reactions']]
+        self.assertEqual(both, [(self.user2.user_id, '❤️'), (self.user1.user_id, '😂')])
+
+        # Nobody else can see, add or remove a reaction, or tell whether the message exists
+        self.client.force_authenticate(self.user3)
+        self.assertEqual(self.client.get('/messages/state').data['reactions'], [])
+        for wrong in (url, '/messages/999999/reaction'):
+            self.assertEqual(self.client.put(wrong, {'emoji': '🔥'}, format='json').status_code, 404)
+            self.assertEqual(self.client.delete(wrong).status_code, 404)
+        self.assertEqual(MessageReaction.objects.count(), 2)
+
+        # Removing takes away only one's own
+        self.client.force_authenticate(self.user1)
+        self.assertEqual(self.client.delete(url).status_code, 204)
+        self.assertEqual(self.client.delete(url).status_code, 204)
+        self.assertEqual(MessageReaction.objects.get().user, self.user2)

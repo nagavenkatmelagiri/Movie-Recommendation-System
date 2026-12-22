@@ -2095,7 +2095,9 @@ body {
 }
 
 .ig-reaction-toolbar {
-  display: none;
+  display: flex;
+  opacity: 0; /* still reachable with the keyboard */
+  pointer-events: none;
   position: absolute;
   top: -30px;
   background: #262626;
@@ -2106,14 +2108,24 @@ body {
   z-index: 10;
 }
 
-.ig-bubble-wrapper:hover .ig-reaction-toolbar {
-  display: flex;
+.ig-bubble-wrapper:hover .ig-reaction-toolbar,
+.ig-reaction-toolbar:focus-within {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .ig-reaction-emoji {
+  background: none;
+  border: none;
+  border-radius: 50%;
+  padding: 0 2px;
   cursor: pointer;
   font-size: 1rem;
   transition: transform 0.15s ease;
+}
+
+.ig-reaction-emoji[aria-pressed="true"] {
+  background: rgba(255, 255, 255, 0.25);
 }
 
 .ig-reaction-emoji:hover {

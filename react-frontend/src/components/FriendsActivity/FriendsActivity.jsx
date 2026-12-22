@@ -10,7 +10,7 @@ import {
   getUsersDirectory,
   unfollowUser,
 } from "../../services/socialService";
-import { getAllUserMessages, sendMessage } from "../../services/chatService";
+import { getAllUserMessages, getChatState, sendMessage, setReaction } from "../../services/chatService";
 import { formatQuickAddMessage } from "../../services/displayHelpers";
 import { buildContacts, getConversationWith, loadSeen, mergeMessages, saveSeen } from "../../services/inbox";
 import { startPolling } from "../../services/polling";
@@ -48,7 +48,7 @@ export default function FriendsActivity({ userId }) {
   const [movieSearchQuery, setMovieSearchQuery] = useState("");
   const [selectedMovieToShare, setSelectedMovieToShare] = useState(null);
   const [searchContactText, setSearchContactText] = useState("");
-  const [messageReactions, setMessageReactions] = useState({});
+  const [reactions, setReactions] = useState([]);
 
   // Movie Details Modal
   const [inspectMovie, setInspectMovie] = useState(null);
@@ -58,6 +58,8 @@ export default function FriendsActivity({ userId }) {
 
   const chatEndRef = useRef(null);
   const latestMessageIdRef = useRef(0);
+  // Counts the changes made here, so an older answer from the server cannot undo them on screen
+  const chatStateChangesRef = useRef(0);
 
   const contacts = buildContacts({ userId: normalizedUserId, messages: allMessages, friends, seen });
   const messages = selectedFriend
@@ -122,8 +124,14 @@ export default function FriendsActivity({ userId }) {
 
   const fetchNewMessages = async () => {
     if (!normalizedUserId) return;
+    const changes = chatStateChangesRef.current;
     try {
-      addMessages(await getAllUserMessages(normalizedUserId, latestMessageIdRef.current - POLL_ID_OVERLAP));
+      const [list, state] = await Promise.all([
+        getAllUserMessages(normalizedUserId, latestMessageIdRef.current - POLL_ID_OVERLAP),
+        getChatState(),
+      ]);
+      addMessages(list);
+      if (changes === chatStateChangesRef.current) setReactions(state.reactions);
       setMessagesError("");
     } catch (e) {
       setMessagesError(extractApiErrorMessage(e, "Messages could not be loaded."));
@@ -133,6 +141,7 @@ export default function FriendsActivity({ userId }) {
   useEffect(() => {
     latestMessageIdRef.current = 0;
     setAllMessages([]);
+    setReactions([]);
     setSeen(loadSeen(normalizedUserId));
     fetchNewMessages();
     return startPolling(fetchNewMessages, POLL_INTERVAL_MS);
@@ -224,11 +233,22 @@ export default function FriendsActivity({ userId }) {
     }
   };
 
-  const handleReaction = (msgId, emoji) => {
-    setMessageReactions((prev) => ({
-      ...prev,
-      [msgId]: prev[msgId] === emoji ? null : emoji,
-    }));
+  // Choosing the same emoji again removes it
+  const handleReaction = async (messageId, emoji) => {
+    const isMine = (r) => r.messageId === messageId && r.userId === normalizedUserId;
+    const next = reactions.find(isMine)?.emoji === emoji ? null : emoji;
+    chatStateChangesRef.current += 1;
+    try {
+      await setReaction(messageId, next);
+      setReactions((prev) => [
+        ...prev.filter((r) => !isMine(r)),
+        ...(next ? [{ messageId, userId: normalizedUserId, emoji: next }] : []),
+      ]);
+    } catch (err) {
+      showToast(extractApiErrorMessage(err, "Your reaction could not be saved."));
+    } finally {
+      chatStateChangesRef.current += 1;
+    }
   };
 
   // 4. Follow / Unfollow Friend
@@ -488,14 +508,14 @@ export default function FriendsActivity({ userId }) {
 
                       {/* Chat Messages */}
                       <div className="ig-bubbles-container">
-                        {messages.map((msg, idx) => {
+                        {messages.map((msg) => {
                           const isMe = msg.senderId === normalizedUserId;
-                          const reaction = messageReactions[msg.id || idx];
+                          const messageReactions = reactions.filter((r) => r.messageId === msg.id);
                           const sharedMovie = getSharedMovie(msg);
 
                           return (
                             <div
-                              key={msg.id || idx}
+                              key={msg.id}
                               className={`ig-message-row ${isMe ? "outgoing" : "incoming"}`}
                             >
                               {!isMe && (
@@ -559,19 +579,35 @@ export default function FriendsActivity({ userId }) {
                                     </div>
                                   )}
 
-                                  {reaction && <span className="ig-reaction-badge">{reaction}</span>}
+                                  {messageReactions.length > 0 && (
+                                    <span className="ig-reaction-badge">
+                                      {messageReactions.map((r) => (
+                                        <span
+                                          key={r.userId}
+                                          title={r.userId === normalizedUserId ? "You" : selectedFriend.name}
+                                        >
+                                          {r.emoji}
+                                        </span>
+                                      ))}
+                                    </span>
+                                  )}
                                 </div>
 
                                 {/* Hover Emoji Reaction Toolbar */}
                                 <div className="ig-reaction-toolbar">
                                   {["❤️", "🔥", "🍿", "👏", "😂"].map((emoji) => (
-                                    <span
+                                    <button
                                       key={emoji}
+                                      type="button"
                                       className="ig-reaction-emoji"
-                                      onClick={() => handleReaction(msg.id || idx, emoji)}
+                                      aria-label={`React with ${emoji}`}
+                                      aria-pressed={messageReactions.some(
+                                        (r) => r.userId === normalizedUserId && r.emoji === emoji
+                                      )}
+                                      onClick={() => handleReaction(msg.id, emoji)}
                                     >
                                       {emoji}
-                                    </span>
+                                    </button>
                                   ))}
                                 </div>
 

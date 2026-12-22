@@ -195,6 +195,35 @@ test("chat with a stranger, see new messages, and open a shared watchlist", asyn
   await expect(thread.locator(".ig-unread-badge")).toHaveCount(0);
 });
 
+test("a reaction is kept after a reload, reaches the other person, and can be changed or removed", async ({ page, request }) => {
+  const alice = await createUser(request, "Alice");
+  const bob = await createUser(request, `Bob${Date.now()}`);
+  const message = await bob.post("/messages", { receiverId: alice.userId, message: "Seen Blade Runner?" });
+  await signIn(page, alice.email);
+  const bubble = page.locator(".ig-bubble-wrapper", { hasText: "Seen Blade Runner?" });
+  const badge = bubble.locator(".ig-reaction-badge");
+  const openChat = async () => {
+    await page.goto("/friends");
+    await page.locator(".ig-thread-item", { hasText: bob.name }).click();
+  };
+  await openChat();
+  await bubble.hover();
+  await bubble.getByRole("button", { name: "React with 🔥" }).click();
+  await expect(badge).toHaveText("🔥");
+  await openChat(); // a full page load
+  await expect(badge).toHaveText("🔥");
+  expect((await bob.get("/messages/state")).reactions).toEqual([{ messageId: message.id, userId: alice.userId, emoji: "🔥" }]);
+
+  await bob.put(`/messages/${message.id}/reaction`, { emoji: "😂" });
+  await expect(badge).toHaveText("🔥😂", { timeout: 15000 });
+  await bubble.getByRole("button", { name: "React with ❤️" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(badge).toContainText("❤️");
+  await expect(badge).not.toContainText("🔥");
+  await bubble.getByRole("button", { name: "React with ❤️" }).press("Enter");
+  await expect(badge).toHaveText("😂");
+});
+
 test("Message opens a chat without following that person", async ({ page, request }) => {
   const alice = await createUser(request, "Alice");
   const dana = await createUser(request, `Dana${Date.now()}`);

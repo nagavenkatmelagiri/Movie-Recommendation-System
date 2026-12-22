@@ -38,7 +38,7 @@ export async function createUser(request, name) {
     expect(response.ok(), `${method} ${path}: ${response.status()}`).toBeTruthy();
     return response.status() === 204 ? null : response.json();
   };
-  return { name, email, userId, get: (path) => call("GET", path), post: (path, data) => call("POST", path, data) };
+  return { name, email, userId, get: (path) => call("GET", path), post: (path, data) => call("POST", path, data), put: (path, data) => call("PUT", path, data) };
 }
 
 export async function findMovie(request, title) {

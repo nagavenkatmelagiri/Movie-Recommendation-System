@@ -256,6 +256,11 @@ Verified against the Spring Boot source files in `springboot-backend/movie-recom
 - **GET `/messages/user/{userId}`** & **GET `/api/messages/user/{userId}/`**
   - **Auth Required:** Yes (`userId == request.user.user_id`; `403` otherwise).
   - **Response:** Bare JSON array ordered by `(createdAt DESC, id DESC)`. Optional `?afterId=<messageId>` returns only messages with a higher ID (`400` if it is not a non-negative integer); the chat page polls with it.
+- **PUT / DELETE `/messages/{messageId}/reaction`** & **`/api/messages/...`**
+  - **Auth Required:** Yes. Only the sender and the receiver of the message; anyone else gets `404`.
+  - **PUT request:** `{"emoji": "🔥"}`, one of ❤️ 🔥 🍿 👏 😂 (`400` otherwise). Each person has at most one reaction per message, so this replaces an earlier one. **Response (`200`):** `{"messageId", "userId", "emoji"}`. **DELETE** removes one's own reaction (`204`, also if there is none).
+- **GET `/messages/state`** & **GET `/api/messages/state/`**
+  - **Auth Required:** Yes. What can change about messages that were already loaded, for the logged-in user's own conversations: `{"reactions": [{"messageId", "userId", "emoji"}]}`. The chat page polls it.
 - **Sample cURL Commands:**
   ```bash
   # Follow & check friends

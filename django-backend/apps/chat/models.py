@@ -47,3 +47,22 @@ class ChatMessage(models.Model):
         sender_label = self.sender_name or (f"User#{self.sender_id}" if self.sender_id else "Unknown")
         receiver_label = self.receiver_name or (f"User#{self.receiver_id}" if self.receiver_id else "Unknown")
         return f"Message from {sender_label} to {receiver_label} at {self.created_at}"
+
+class MessageReaction(models.Model):
+    """One person's emoji on one message. Choosing another emoji replaces it."""
+
+    EMOJIS = ('❤️', '🔥', '🍿', '👏', '😂')
+
+    id = models.BigAutoField(primary_key=True)
+    message = models.ForeignKey(ChatMessage, on_delete=models.CASCADE, related_name='reactions')
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='message_reactions')
+    emoji = models.CharField(max_length=16)
+
+    class Meta:
+        db_table = 'message_reactions'
+        constraints = [
+            models.UniqueConstraint(fields=['message', 'user'], name='unique_reaction_per_user_and_message'),
+        ]
+
+    def __str__(self):
+        return f'{self.emoji} on message {self.message_id}'

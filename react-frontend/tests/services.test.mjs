@@ -692,3 +692,29 @@ test("errors without a readable answer are explained in plain words", async () =
   assert.equal(message(failed(400, "User registered already")), "User registered already");
   assert.equal(message(new Error("Choose a star rating to post your review.")), "Choose a star rating to post your review.");
 });
+
+test("signing in and registering never send an old token, and too many tries are explained", async () => {
+  const previous = api.defaults.adapter;
+  const sent = [];
+  api.defaults.adapter = async (config) => {
+    sent.push([config.url, Boolean(config.headers.Authorization)]);
+    return { data: { token: "t", userId: 1 }, status: 200, headers: {}, config };
+  };
+  try {
+    window.sessionStorage.setItem("mz_access_token", "expired");
+    await authService.registerUser({ name: "A", email: "a@example.com", password: "x" });
+    await authService.loginUser({ email: "a@example.com", password: "x" });
+    await authService.fetchCurrentUser();
+  } finally {
+    api.defaults.adapter = previous;
+    window.sessionStorage.clear();
+  }
+  assert.deepEqual(sent, [["/auth/register", false], ["/auth/login", false], ["/auth/me", true]]);
+  const throttled = { response: { status: 429, data: { detail: "Request was throttled. Expected available in 42 seconds." } } };
+  assert.equal(extractApiErrorMessage(throttled), "Too many tries. Please wait 42 seconds, then try again.");
+});
+
+test("nginx tells browsers to check for a new version of the site", async () => {
+  const { readFileSync } = await import("node:fs");
+  assert.match(readFileSync(new URL("../nginx.conf", import.meta.url), "utf8"), /add_header Cache-Control "no-cache" always;/);
+});

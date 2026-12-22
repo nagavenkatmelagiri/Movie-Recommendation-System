@@ -142,6 +142,7 @@ function AppContent() {
     }
 
     setAuthLoading(true);
+    let registered = false;
     try {
       if (authMode === "register") {
         await registerUser({
@@ -150,11 +151,9 @@ function AppContent() {
           password,
         });
 
-        setAuthMessage("Registration successful. Please sign in.");
+        registered = true;
         setAuthMode("login");
         setName("");
-        setPassword("");
-        return;
       }
 
       const data = await loginUser({ email: email.trim(), password });
@@ -171,7 +170,16 @@ function AppContent() {
       setAuthMessage("Logged in successfully.");
       navigate(loggedRole === "ADMIN" ? "/admin" : "/dashboard", { replace: true });
     } catch (error) {
-      setAuthMessage(extractApiErrorMessage(error, "Authentication failed. Please try again."));
+      const status = error?.response?.status;
+      if (registered) {
+        setAuthMessage(`Your account is ready, but signing in did not work. ${extractApiErrorMessage(error)}`);
+      } else if (authMode === "login" && status === 401) {
+        setAuthMessage("Wrong email or password. If you have no account on this site yet, choose Register.");
+      } else if (authMode === "register" && status === 409) {
+        setAuthMessage("This email already has an account. Choose Sign In instead.");
+      } else {
+        setAuthMessage(extractApiErrorMessage(error, "Something went wrong. Please try again."));
+      }
     } finally {
       setAuthLoading(false);
     }
@@ -218,7 +226,10 @@ function AppContent() {
             ) : (
               <AuthView
                 authMode={authMode}
-                setAuthMode={setAuthMode}
+                setAuthMode={(mode) => {
+                  setAuthMode(mode);
+                  setAuthMessage("");
+                }}
                 name={name}
                 setName={setName}
                 email={email}

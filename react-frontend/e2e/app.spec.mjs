@@ -18,11 +18,25 @@ test("register, log in and log out", async ({ page }) => {
   await page.getByPlaceholder("user@example.com").fill(email);
   await page.getByPlaceholder("••••••••").fill(PASSWORD);
   await page.getByRole("button", { name: /Create Account/ }).click();
-  await expect(page.getByText("Registration successful. Please sign in.")).toBeVisible();
+  // Registering signs you in as well
+  await expect(page).toHaveURL(/\/dashboard/);
+  await page.getByRole("button", { name: "Sign Out" }).click();
 
+  // The same email cannot be registered twice, and the message goes away with the form
+  await page.getByRole("button", { name: "Register" }).click();
+  await expect(page.getByLabel("Password", { exact: true })).toHaveAccessibleDescription(/At least 8 characters/);
+  await page.getByPlaceholder("John Doe").fill("Newcomer");
+  await page.getByPlaceholder("user@example.com").fill(email.toUpperCase());
+  await page.getByPlaceholder("••••••••").fill(PASSWORD);
+  await page.getByRole("button", { name: /Create Account/ }).click();
+  await expect(page.getByText("This email already has an account.")).toBeVisible();
+  await page.getByRole("button", { name: "Sign In", exact: true }).click();
+  await expect(page.locator(".auth-alert-message")).toHaveCount(0);
+
+  await page.getByPlaceholder("user@example.com").fill(email);
   await page.getByPlaceholder("••••••••").fill("wrong-password");
   await page.getByRole("button", { name: /Sign In to Cinema/ }).click();
-  await expect(page.locator(".auth-alert-message")).toBeVisible();
+  await expect(page.locator(".auth-alert-message")).toContainText("Wrong email or password. If you have no account");
   await expect(page).toHaveURL(/\/auth/);
 
   await signIn(page, email);
@@ -34,6 +48,28 @@ test("register, log in and log out", async ({ page }) => {
   await expect(page).toHaveURL(/\/auth/);
   await page.goto("/watchlist");
   await expect(page).toHaveURL(/\/auth/);
+});
+
+test("data left by the old site or an expired session does not stop anyone from signing in", async ({ page, request }) => {
+  const user = await createUser(request, "Returning");
+  await page.goto("/auth");
+  await page.evaluate(() => {
+    for (const [key, value] of [["token", "old.site.token"], ["userId", "999"], ["email", "old@e2e.test"], ["role", "ADMIN"]]) {
+      localStorage.setItem(key, value);
+    }
+  });
+  await signIn(page, user.email);
+  await expect(page).toHaveURL(/\/dashboard/);
+
+  await page.evaluate(() => {
+    sessionStorage.setItem("mz_access_token", "expired.or.broken");
+    sessionStorage.setItem("mz_refresh_token", "expired.or.broken");
+  });
+  await page.goto("/dashboard");
+  await expect(page).toHaveURL(/\/auth/);
+  await expect(page.locator(".auth-alert-message")).toContainText("Your session expired");
+  await signIn(page, user.email);
+  await expect(page).toHaveURL(/\/dashboard/);
 });
 
 test("the security policy allows the hosts the site uses and blocks others", async ({ context }) => {

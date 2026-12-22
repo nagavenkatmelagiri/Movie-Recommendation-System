@@ -93,6 +93,7 @@ export default function AuthView({
                 placeholder="••••••••"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
+                aria-describedby={isLogin ? undefined : "auth-password-rules"}
                 required
               />
               <button
@@ -104,6 +105,11 @@ export default function AuthView({
                 <Icon name={showPassword ? "eyeOff" : "eye"} />
               </button>
             </div>
+            {!isLogin && (
+              <small id="auth-password-rules">
+                At least 8 characters. Not only numbers, not a common password, and not like your name or email.
+              </small>
+            )}
           </div>
           <button type="submit" className="btn btn-primary" disabled={authLoading}>
             {submitLabel}

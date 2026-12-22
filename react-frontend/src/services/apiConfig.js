@@ -56,7 +56,8 @@ api.interceptors.request.use(
   async (config) => {
     await currentWait();
     const token = getAccessToken();
-    if (token && !config._skipAuth) {
+    // Signing in or registering never needs the old token, and Django refuses an expired one
+    if (token && !config._skipAuth && !/\/auth\/(login|register)$/.test(config.url || "")) {
       config.headers = config.headers || {};
       config.headers.Authorization = `Bearer ${token}`;
     }
@@ -145,6 +146,10 @@ export function extractApiErrorMessage(error, fallback = "Request failed. Please
   const data = error?.response?.data;
 
   // An error page of a server or proxy is not a message for people
+  if (status === 429) {
+    const seconds = Number(/(\d+) seconds?/.exec(data?.detail)?.[1]) || 60;
+    return `Too many tries. Please wait ${seconds} ${seconds === 1 ? "second" : "seconds"}, then try again.`;
+  }
   if (typeof data === "string" && data.trim() && !data.trim().startsWith("<")) {
     return data;
   }

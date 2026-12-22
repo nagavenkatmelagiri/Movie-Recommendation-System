@@ -10,6 +10,9 @@ threads = 8
 
 worker_tmp_dir = '/dev/shm'
 
+# The socket for gunicornc is not used, and the user in the Docker image has no home folder for it
+control_socket_disable = True
+
 # Paths without their query strings, which can hold what people searched for
 accesslog = '-'
 access_log_format = '%(h)s "%(m)s %(U)s" %(s)s %(L)ss'

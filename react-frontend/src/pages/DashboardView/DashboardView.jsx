@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import AiMoodRecommender from "../../components/AiMoodRecommender/AiMoodRecommender";
+import LoadError from "../../components/Common/LoadError";
 import MovieDetailModal from "../../components/MovieDetailModal/MovieDetailModal";
 import { getFallbackPoster, fetchMovieMetadata, getVerifiedPosterUrl } from "../../services/tmdbService";
 import { extractApiErrorMessage } from "../../services/apiConfig";
@@ -19,14 +20,7 @@ export function NoPicksNotice({ error, loading, onRetry }) {
     );
   }
   if (error) {
-    return (
-      <div className="empty-state-box" role="alert">
-        <p>{error}</p>
-        <button className="secondary-glass-btn" onClick={onRetry}>
-          Try again
-        </button>
-      </div>
-    );
+    return <LoadError message={error} onRetry={onRetry} />;
   }
   return (
     <div className="empty-state-box">
@@ -40,7 +34,9 @@ export default function DashboardView({ userId, onWatchlistAdded }) {
   const [recsError, setRecsError] = useState("");
   const [recsLoading, setRecsLoading] = useState(false);
   const [trending, setTrending] = useState([]);
+  const [trendingError, setTrendingError] = useState("");
   const [history, setHistory] = useState([]);
+  const [historyError, setHistoryError] = useState("");
   const [selectedMovie, setSelectedMovie] = useState(null);
   const [heroMovie, setHeroMovie] = useState(null);
   const [heroMeta, setHeroMeta] = useState({ backdropUrl: null });
@@ -66,6 +62,27 @@ export default function DashboardView({ userId, onWatchlistAdded }) {
     }
   };
 
+  const loadTrending = async () => {
+    setTrendingError("");
+    try {
+      const list = await getTrendingMovies();
+      setTrending(list);
+      return list;
+    } catch (err) {
+      setTrendingError(extractApiErrorMessage(err, "Trending movies could not be loaded."));
+      return [];
+    }
+  };
+
+  const loadHistory = async () => {
+    setHistoryError("");
+    try {
+      setHistory(await getRatingHistory(normalizedUserId));
+    } catch (err) {
+      setHistoryError(extractApiErrorMessage(err, "Your ratings could not be loaded."));
+    }
+  };
+
   useEffect(() => {
     if (!normalizedUserId) {
       setLoading(false);
@@ -74,13 +91,7 @@ export default function DashboardView({ userId, onWatchlistAdded }) {
     setLoading(true);
 
     const p1 = loadRecommendations();
-    const p2 = getTrendingMovies().catch(() => []);
-    const p3 = getRatingHistory(normalizedUserId).catch(() => []);
-
-    Promise.all([p1, p2, p3]).then(([recs, trend, hist]) => {
-      setTrending(trend);
-      setHistory(hist);
-
+    Promise.all([p1, loadTrending(), loadHistory()]).then(([recs, trend]) => {
       const topPick = recs.length > 0 ? recs[0] : trend.length > 0 ? trend[0] : null;
       setHeroMovie(topPick);
       setLoading(false);
@@ -231,7 +242,9 @@ export default function DashboardView({ userId, onWatchlistAdded }) {
         <div className="section-header">
           <h2>🔥 Trending Now in Movie Zone</h2>
         </div>
-        {trending.length > 0 ? (
+        {trendingError ? (
+          <LoadError message={trendingError} onRetry={loadTrending} />
+        ) : trending.length > 0 ? (
           <div className="movie-grid-container">{trending.map((movie) => renderMovieCard(movie))}</div>
         ) : (
           <div className="empty-state-box">
@@ -245,13 +258,17 @@ export default function DashboardView({ userId, onWatchlistAdded }) {
         <div className="section-header">
           <h2>⭐ Your Recently Rated Movies</h2>
         </div>
-        {history.length > 0 ? (
+        {historyError ? (
+          <LoadError message={historyError} onRetry={loadHistory} />
+        ) : history.length > 0 ? (
           <div className="movie-grid-container">
             {history.slice(0, 8).map((movie) => renderMovieCard(movie, "Rated"))}
           </div>
         ) : (
           <div className="empty-state-box">
-            <p>You haven't rated any movies yet. Open any movie to submit a rating!</p>
+            <p>
+              {loading ? "Loading your ratings..." : "You haven't rated any movies yet. Open any movie to submit a rating!"}
+            </p>
           </div>
         )}
       </section>

@@ -5,6 +5,16 @@ export async function getMovies() {
   return Array.isArray(res.data) ? res.data : [];
 }
 
+/** One page of the catalog. Empty filters are not sent. */
+export async function getMoviePage({ page = 1, pageSize = 24, ...filters } = {}) {
+  const params = { page, pageSize };
+  Object.entries(filters).forEach(([name, value]) => {
+    if (value) params[name] = value;
+  });
+  const res = await api.get("/movies", { params });
+  return { movies: res.data.results, count: res.data.count };
+}
+
 export async function getMovieById(movieId) {
   const res = await api.get(`/movies/${movieId}`);
   return res.data;

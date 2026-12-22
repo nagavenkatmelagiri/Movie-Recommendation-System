@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { extractApiErrorMessage } from "../../services/apiConfig";
-import { getMovies } from "../../services/movieService";
+import LoadError from "../../components/Common/LoadError";
+import Pager from "../../components/Common/Pager";
+import useMovieSearch from "../../hooks/useMovieSearch";
 import SystemHealth from "./SystemHealth.jsx";
 import {
   createAdminMovie,
@@ -29,8 +31,8 @@ export function MessageCounts({ sent, received }) {
 export default function AdminView() {
   const [stats, setStats] = useState(null);
   const [users, setUsers] = useState([]);
-  const [movies, setMovies] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [activeAdminTab, setActiveAdminTab] = useState("USERS"); // "USERS", "MOVIES", "SYSTEM"
   
   // User Management State
@@ -42,6 +44,7 @@ export default function AdminView() {
 
   // Movie Management State
   const [movieSearchTerm, setMovieSearchTerm] = useState("");
+  const catalog = useMovieSearch({ keyword: movieSearchTerm.trim() }, { pageSize: 50 });
   const [showAddMovieModal, setShowAddMovieModal] = useState(false);
   const [newMovieTitle, setNewMovieTitle] = useState("");
   const [newMovieGenre, setNewMovieGenre] = useState("Sci-Fi|Action");
@@ -57,17 +60,16 @@ export default function AdminView() {
 
   const fetchAdminData = async () => {
     setLoading(true);
+    setLoadError("");
     try {
-      const [statsData, usersData, moviesData] = await Promise.all([
+      const [statsData, usersData] = await Promise.all([
         getAdminStats(),
         getAdminUsers(),
-        getMovies(),
       ]);
       setStats(statsData);
       setUsers(usersData);
-      setMovies(moviesData);
     } catch (err) {
-      showToast(extractApiErrorMessage(err, "Failed to load admin data."));
+      setLoadError(extractApiErrorMessage(err, "Failed to load admin data."));
     } finally {
       setLoading(false);
     }
@@ -135,7 +137,7 @@ export default function AdminView() {
         releaseYear: Number(newMovieYear) || 2026,
         movielensId: newMovieLensId || null,
       });
-      setMovies((prev) => [created, ...prev]);
+      catalog.reload();
       setShowAddMovieModal(false);
       setNewMovieTitle("");
       setNewMovieLensId("");
@@ -156,7 +158,7 @@ export default function AdminView() {
     }
     try {
       await deleteAdminMovie(movieId);
-      setMovies((prev) => prev.filter((m) => m.movieId !== movieId));
+      catalog.reload();
       showToast(`Movie "${movieTitle}" removed from catalog!`);
       fetchAdminData();
     } catch (err) {
@@ -169,7 +171,7 @@ export default function AdminView() {
       exportedAt: new Date().toISOString(),
       systemStats: stats,
       usersSummary: users,
-      catalogCount: movies.length,
+      catalogCount: stats?.totalMovies ?? null,
     };
     const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(exportPayload, null, 2));
     const downloadAnchor = document.createElement("a");
@@ -191,11 +193,6 @@ export default function AdminView() {
     return matchesSearch && matchesRole;
   });
 
-  const filteredMovies = movies.filter((m) =>
-    (m.title || "").toLowerCase().includes(movieSearchTerm.toLowerCase()) ||
-    (m.genre || "").toLowerCase().includes(movieSearchTerm.toLowerCase())
-  );
-
   return (
     <div className="admin-portal-container">
       {notification && <div className="admin-toast-banner">{notification}</div>}
@@ -211,10 +208,16 @@ export default function AdminView() {
             </p>
           </div>
           <div className="admin-header-actions">
-            <button className="admin-refresh-btn" onClick={fetchAdminData}>
+            <button
+              className="admin-refresh-btn"
+              onClick={() => {
+                fetchAdminData();
+                catalog.reload();
+              }}
+            >
               🔄 Refresh
             </button>
-            <button className="admin-export-btn" onClick={handleExportJSON}>
+            <button className="admin-export-btn" onClick={handleExportJSON} disabled={!stats || Boolean(loadError)}>
               📥 Export System JSON
             </button>
           </div>
@@ -239,7 +242,7 @@ export default function AdminView() {
               </div>
               <div className="kpi-info">
                 <span className="kpi-label">Catalog Movies</span>
-                <h3>{movies.length || stats.totalMovies}</h3>
+                <h3>{stats.totalMovies}</h3>
               </div>
             </div>
 
@@ -291,13 +294,13 @@ export default function AdminView() {
             className={`admin-sub-tab ${activeAdminTab === "USERS" ? "active" : ""}`}
             onClick={() => setActiveAdminTab("USERS")}
           >
-            👥 User Data & Accounts ({users.length})
+            👥 User Data & Accounts{loadError ? "" : ` (${users.length})`}
           </button>
           <button
             className={`admin-sub-tab ${activeAdminTab === "MOVIES" ? "active" : ""}`}
             onClick={() => setActiveAdminTab("MOVIES")}
           >
-            🎬 Movie Catalog Manager ({movies.length})
+            🎬 Movie Catalog Manager{stats ? ` (${stats.totalMovies})` : ""}
           </button>
           <button
             className={`admin-sub-tab ${activeAdminTab === "SYSTEM" ? "active" : ""}`}
@@ -347,6 +350,8 @@ export default function AdminView() {
                 <div className="spinner-loader" />
                 <p>Loading user database...</p>
               </div>
+            ) : loadError ? (
+              <LoadError message={loadError} onRetry={fetchAdminData} />
             ) : filteredUsers.length === 0 ? (
               <div className="admin-empty-table">
                 <p>No matching users found.</p>
@@ -476,7 +481,7 @@ export default function AdminView() {
                 </tr>
               </thead>
               <tbody>
-                {filteredMovies.slice(0, 50).map((m) => (
+                {catalog.movies.map((m) => (
                   <tr key={m.movieId} className="admin-user-row">
                     <td>
                       <span className="user-id-badge">#{m.movieId}</span>
@@ -503,6 +508,13 @@ export default function AdminView() {
                 ))}
               </tbody>
             </table>
+            {catalog.error && <LoadError message={catalog.error} onRetry={catalog.reload} />}
+            {!catalog.error && !catalog.loading && catalog.count === 0 && (
+              <div className="admin-empty-table">
+                <p>No matching movies found.</p>
+              </div>
+            )}
+            <Pager page={catalog.page} pageCount={catalog.pageCount} onChange={catalog.setPage} disabled={catalog.loading} />
           </div>
         </div>
       )}

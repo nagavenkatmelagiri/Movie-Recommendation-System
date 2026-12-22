@@ -21,12 +21,6 @@ import {
   logoutUser,
   registerUser,
 } from "./services/authService";
-import { getMovieAverageRating, getMovies } from "./services/movieService";
-import { submitRating as submitMovieRating } from "./services/ratingService";
-import {
-  getPersonalizedRecommendations,
-  searchRecommendations,
-} from "./services/recommendationService";
 import "./index.css";
 
 function ProtectedRoute({ token, children }) {
@@ -49,12 +43,7 @@ function AdminRoute({ token, role, children }) {
 
 function AppContent() {
   const initialUser = getStoredUser();
-  const [movies, setMovies] = useState([]);
-  const [recommendedMovies, setRecommendedMovies] = useState([]);
-  const [loadingML, setLoadingML] = useState(false);
-  const [averageRatings, setAverageRatings] = useState({});
   const [userId, setUserId] = useState(initialUser?.userId || "");
-  const [ratingInputs, setRatingInputs] = useState({});
   const [authMode, setAuthMode] = useState("login");
   const [name, setName] = useState("");
   const [email, setEmail] = useState(initialUser?.email || "");
@@ -67,7 +56,6 @@ function AppContent() {
   const [watchlistVersion, setWatchlistVersion] = useState(0);
   const hasVerifiedMe = useRef(false);
   const notificationTimerRef = useRef(null);
-  const recommendationRequestIdRef = useRef(0);
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -111,28 +99,6 @@ function AppContent() {
     });
     return () => registerAuthHandlers({});
   }, [navigate]);
-
-  useEffect(() => {
-    getMovies()
-      .then((list) => {
-        setMovies(list);
-        const avgMap = {};
-        list.forEach((m) => {
-          if (m?.movieId != null) {
-            const num = Number(m.averageRating);
-            avgMap[m.movieId] = Number.isFinite(num) ? num.toFixed(1) : "0.0";
-          }
-        });
-        setAverageRatings(avgMap);
-      })
-      .catch((err) => {
-        setMovies([]);
-        showNotification(
-          extractApiErrorMessage(err, "Backend server is unavailable."),
-          "error"
-        );
-      });
-  }, []);
 
   useEffect(() => {
     if (!token || hasVerifiedMe.current) {
@@ -226,90 +192,9 @@ function AppContent() {
       setEmail("");
       setRole("");
       setWatchlistVersion(0);
-      setRecommendedMovies([]);
       setPassword("");
       setAuthMessage("Logged out successfully.");
       navigate("/auth", { replace: true });
-    }
-  };
-
-  const fetchRecommendations = async (currentUserId) => {
-    const parsedUserId = Number(String(currentUserId || "").trim());
-    if (!token || !Number.isInteger(parsedUserId) || parsedUserId <= 0) {
-      setRecommendedMovies([]);
-      setLoadingML(false);
-      return;
-    }
-
-    const requestId = recommendationRequestIdRef.current + 1;
-    recommendationRequestIdRef.current = requestId;
-
-    try {
-      setLoadingML(true);
-      const list = await getPersonalizedRecommendations(parsedUserId);
-      if (requestId === recommendationRequestIdRef.current) {
-        setRecommendedMovies(list);
-      }
-    } catch {
-      if (requestId === recommendationRequestIdRef.current) {
-        setRecommendedMovies([]);
-      }
-    } finally {
-      if (requestId === recommendationRequestIdRef.current) {
-        setLoadingML(false);
-      }
-    }
-  };
-
-  useEffect(() => {
-    fetchRecommendations(userId);
-  }, [userId, token]);
-
-  const handleRatingChange = (movieId, value) => {
-    setRatingInputs((prev) => ({
-      ...prev,
-      [movieId]: value,
-    }));
-  };
-
-  const submitRating = async (movie) => {
-    const movieId = movie?.movieId;
-    const ratingValue = ratingInputs[movieId];
-    const parsedRating = Number(ratingValue);
-
-    if (!Number.isInteger(parsedRating) || parsedRating < 1 || parsedRating > 5) {
-      showNotification("Rating must be between 1 and 5!", "error");
-      return;
-    }
-
-    try {
-      await submitMovieRating({ movieId, score: parsedRating });
-      showNotification("Rating submitted!", "success");
-      setRatingInputs((prev) => ({
-        ...prev,
-        [movieId]: "",
-      }));
-      try {
-        const updatedAvg = await getMovieAverageRating(movieId);
-        setAverageRatings((prev) => ({
-          ...prev,
-          [movieId]: updatedAvg.toFixed(1),
-        }));
-      } catch {
-        // Non-fatal average refresh
-      }
-    } catch (err) {
-      showNotification(extractApiErrorMessage(err, "Error submitting rating"), "error");
-    }
-  };
-
-  const searchMovies = async (query) => {
-    const normalizedQuery = String(query || "").trim();
-    if (!normalizedQuery) return [];
-    try {
-      return await searchRecommendations(normalizedQuery);
-    } catch {
-      return [];
     }
   };
 
@@ -368,8 +253,6 @@ function AppContent() {
               <ProtectedRoute token={token}>
                 <DashboardView
                   userId={userId}
-                  recommendedMovies={recommendedMovies}
-                  loadingML={loadingML}
                   onWatchlistAdded={handleWatchlistAdded}
                 />
               </ProtectedRoute>
@@ -382,12 +265,6 @@ function AppContent() {
                 <MoviesView
                   userId={userId}
                   onWatchlistAdded={handleWatchlistAdded}
-                  searchMovies={searchMovies}
-                  averageRatings={averageRatings}
-                  ratingInputs={ratingInputs}
-                  handleRatingChange={handleRatingChange}
-                  submitRating={submitRating}
-                  notification={notification}
                 />
               </ProtectedRoute>
             }

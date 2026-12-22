@@ -26,6 +26,7 @@ export default function MovieDetailModal({
   const [myRating, setMyRating] = useState(userRating || ownEntry?.userRating || 0);
   const [notes, setNotes] = useState(ownEntry?.notes || "");
   const [entryNotice, setEntryNotice] = useState("");
+  const [ratingNotice, setRatingNotice] = useState("");
   const [review, setReview] = useState("");
   // Which fields the user has changed. Only these are saved, and loaded data never replaces them.
   const editedRef = useRef({});
@@ -43,6 +44,7 @@ export default function MovieDetailModal({
     setImgError(false);
     setSaveError("");
     setEntryNotice("");
+    setRatingNotice("");
     editedRef.current = {};
 
     // Load what this user has already saved for the movie
@@ -68,7 +70,11 @@ export default function MovieDetailModal({
             if (data.reviewText && !editedRef.current.review) setReview(data.reviewText);
           }
         })
-        .catch(() => {});
+        .catch(() => {
+          if (isMounted) {
+            setRatingNotice("Your saved rating and review could not be loaded. Saving keeps anything you do not change.");
+          }
+        });
     }
 
     fetchMovieMetadata(movie.title, movie.releaseYear, movie.movieId)
@@ -272,6 +278,7 @@ export default function MovieDetailModal({
             {/* Watchlist & Rating Section */}
             <div className="modal-action-box">
               {entryNotice && <p role="status">{entryNotice}</p>}
+              {ratingNotice && <p role="status">{ratingNotice}</p>}
               <div className="action-row">
                 <label className="action-label">Watchlist Status:</label>
                 <select className="cinematic-select" value={selectedStatus} onChange={handleStatusChange}>

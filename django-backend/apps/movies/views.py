@@ -1,3 +1,5 @@
+import re
+
 from django.db.models import Avg, Count, FloatField, Q, Value
 from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
@@ -45,10 +47,40 @@ def _clean_text_param(name, value):
     return (value or '').strip()
 
 
+def _title_match(query):
+    """
+    Case-insensitive partial title match. MovieLens stores "The Matrix" as
+    "Matrix, The (1999)", so a leading article is also looked for after a comma.
+    """
+    match = Q(title__icontains=query)
+    moved = re.fullmatch(r'(the|an|a)\s+(.+?)\s*(\(\d{0,4}\)?)?', query, flags=re.IGNORECASE)
+    if moved:
+        article, rest, year = moved.groups()
+        match |= Q(title__icontains=rest) & Q(title__iregex=rf', {article}\s*($|[()])') & Q(title__icontains=year or '')
+    return match
+
+
+def _number_param(params, name, cast):
+    raw = (params.get(name) or '').strip()
+    if not raw:
+        return None
+    try:
+        value = cast(raw)
+        if not -10000 < value < 10000:  # also rejects nan and infinity
+            raise ValueError
+    except ValueError:
+        raise ValidationError({name: [f'{name} must be a valid number.']})
+    return value
+
+
 def _apply_movie_filters(queryset, params):
     title_q = _clean_text_param('q', params.get('q') or params.get('title') or params.get('search'))
     if title_q:
-        queryset = queryset.filter(Q(title__icontains=title_q))
+        queryset = queryset.filter(_title_match(title_q))
+
+    keyword = _clean_text_param('keyword', params.get('keyword'))
+    if keyword:
+        queryset = queryset.filter(_title_match(keyword) | Q(genre__icontains=keyword))
 
     genre_q = _clean_text_param('genre', params.get('genre'))
     if genre_q and genre_q.lower() != 'all':
@@ -61,6 +93,14 @@ def _apply_movie_filters(queryset, params):
         except ValueError:
             raise ValidationError({'releaseYear': ['releaseYear must be a valid integer.']})
         queryset = queryset.filter(release_year=year_val)
+
+    min_year = _number_param(params, 'minYear', int)
+    if min_year is not None:
+        queryset = queryset.filter(release_year__gte=min_year)
+
+    min_rating = _number_param(params, 'minRating', float)
+    if min_rating is not None:
+        queryset = queryset.filter(average_rating__gte=min_rating)
 
     sort_param = (params.get('sort') or '').strip().upper()
     sort_map = {

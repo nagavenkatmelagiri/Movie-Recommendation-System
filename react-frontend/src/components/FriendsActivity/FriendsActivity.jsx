@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useRef } from "react";
 import { extractApiErrorMessage } from "../../services/apiConfig";
-import { getMovieById, getMovies } from "../../services/movieService";
+import useMovieSearch from "../../hooks/useMovieSearch";
+import { getMovieById } from "../../services/movieService";
 import { getFriendsRatings } from "../../services/ratingService";
 import { getWatchlist, quickAddWatchlist } from "../../services/watchlistService";
 import {
@@ -14,6 +15,7 @@ import { formatQuickAddMessage } from "../../services/displayHelpers";
 import { buildContacts, getConversationWith, loadSeen, mergeMessages, saveSeen } from "../../services/inbox";
 import { startPolling } from "../../services/polling";
 import { getSharedMovie } from "../../services/sharedMovie";
+import LoadError from "../Common/LoadError";
 import MovieDetailModal from "../MovieDetailModal/MovieDetailModal";
 
 const POLL_INTERVAL_MS = 5000;
@@ -27,8 +29,11 @@ export default function FriendsActivity({ userId }) {
   const [activeTab, setActiveTab] = useState("CHAT");
   const [friends, setFriends] = useState([]);
   const [selectedFriend, setSelectedFriend] = useState(null);
+  const [friendsError, setFriendsError] = useState("");
   const [allUsers, setAllUsers] = useState([]);
+  const [usersError, setUsersError] = useState("");
   const [friendsActivity, setFriendsActivity] = useState([]);
+  const [activityError, setActivityError] = useState("");
   const [friendWatchlist, setFriendWatchlist] = useState([]);
   const [friendWatchlistError, setFriendWatchlistError] = useState("");
   const [friendWatchlistFilter, setFriendWatchlistFilter] = useState("ALL");
@@ -41,7 +46,6 @@ export default function FriendsActivity({ userId }) {
   const [messageInput, setMessageInput] = useState("");
   const [showMoviePicker, setShowMoviePicker] = useState(false);
   const [movieSearchQuery, setMovieSearchQuery] = useState("");
-  const [allCatalogMovies, setAllCatalogMovies] = useState([]);
   const [selectedMovieToShare, setSelectedMovieToShare] = useState(null);
   const [searchContactText, setSearchContactText] = useState("");
   const [messageReactions, setMessageReactions] = useState({});
@@ -49,6 +53,8 @@ export default function FriendsActivity({ userId }) {
   // Movie Details Modal
   const [inspectMovie, setInspectMovie] = useState(null);
   const [toastMessage, setToastMessage] = useState("");
+
+  const catalog = useMovieSearch({ q: movieSearchQuery.trim() }, { pageSize: 8, enabled: showMoviePicker });
 
   const chatEndRef = useRef(null);
   const latestMessageIdRef = useRef(0);
@@ -71,8 +77,9 @@ export default function FriendsActivity({ userId }) {
     try {
       const list = await getFollowingUsers(normalizedUserId);
       setFriends(list);
+      setFriendsError("");
     } catch (e) {
-      setFriends([]);
+      setFriendsError(extractApiErrorMessage(e, "The people you follow could not be loaded."));
     }
   };
 
@@ -82,9 +89,9 @@ export default function FriendsActivity({ userId }) {
       const users = await getUsersDirectory();
       const list = users.filter((u) => u.userId !== normalizedUserId);
       setAllUsers(list);
+      setUsersError("");
     } catch (e) {
-      setAllUsers([]);
-      showToast(extractApiErrorMessage(e, "Unable to load users directory."));
+      setUsersError(extractApiErrorMessage(e, "Other members could not be loaded."));
     }
   };
 
@@ -93,17 +100,9 @@ export default function FriendsActivity({ userId }) {
     try {
       const list = await getFriendsRatings(normalizedUserId);
       setFriendsActivity(list);
+      setActivityError("");
     } catch (e) {
-      setFriendsActivity([]);
-    }
-  };
-
-  const fetchCatalogMovies = async () => {
-    try {
-      const list = await getMovies();
-      setAllCatalogMovies(list);
-    } catch (e) {
-      setAllCatalogMovies([]);
+      setActivityError(extractApiErrorMessage(e, "Friends' ratings could not be loaded."));
     }
   };
 
@@ -111,7 +110,6 @@ export default function FriendsActivity({ userId }) {
     fetchFriends();
     fetchAllUsers();
     fetchFriendsActivity();
-    fetchCatalogMovies();
   }, [normalizedUserId]);
 
   // 2. Messages: load once, then ask only for newer ones
@@ -281,10 +279,6 @@ export default function FriendsActivity({ userId }) {
     (f.name || `User ${f.userId}`).toLowerCase().includes(searchContactText.toLowerCase())
   );
 
-  const filteredCatalogMovies = allCatalogMovies
-    .filter((m) => m.title.toLowerCase().includes(movieSearchQuery.toLowerCase()))
-    .slice(0, 8);
-
   const filteredFriendWatchlist = friendWatchlist.filter((m) =>
     friendWatchlistFilter === "ALL" ? true : (m.status || "PLAN_TO_WATCH") === friendWatchlistFilter
   );
@@ -363,8 +357,16 @@ export default function FriendsActivity({ userId }) {
                 </button>
               </div>
             )}
+            {friendsError && (
+              <div className="ig-empty-inbox" role="alert">
+                <p>{friendsError}</p>
+                <button className="ig-blue-link-btn" onClick={fetchFriends}>
+                  Try again
+                </button>
+              </div>
+            )}
             {filteredContacts.length === 0 ? (
-              !messagesError && <div className="ig-empty-inbox">
+              !messagesError && !friendsError && <div className="ig-empty-inbox">
                 <p>No conversations found.</p>
                 <button className="ig-blue-link-btn" onClick={() => setActiveTab("DISCOVER")}>
                   + Connect with friends
@@ -638,7 +640,17 @@ export default function FriendsActivity({ userId }) {
 
                           <div className="ig-drawer-movies-list">
                             {filteredFriendWatchlist.length === 0 ? (
-                              <p className="ig-empty-drawer-note">{friendWatchlistError || "No movies in this list."}</p>
+                              <p className="ig-empty-drawer-note">
+                                {friendWatchlistError || "No movies in this list."}{" "}
+                                {friendWatchlistError && (
+                                  <button
+                                    className="ig-blue-link-btn"
+                                    onClick={() => fetchFriendWatchlist(selectedFriend.userId)}
+                                  >
+                                    Try again
+                                  </button>
+                                )}
+                              </p>
                             ) : (
                               filteredFriendWatchlist.map((m) => (
                                 <div key={m.movieId} className="ig-drawer-movie-item">
@@ -671,7 +683,14 @@ export default function FriendsActivity({ userId }) {
                         <div className="ig-drawer-section">
                           <h5>⭐ Recent Friend Ratings</h5>
                           <div className="ig-drawer-movies-list">
-                            {friendsActivity.filter(
+                            {activityError ? (
+                              <p className="ig-empty-drawer-note" role="alert">
+                                {activityError}{" "}
+                                <button className="ig-blue-link-btn" onClick={fetchFriendsActivity}>
+                                  Try again
+                                </button>
+                              </p>
+                            ) : friendsActivity.filter(
                               (r) => !r?.user?.userId || r.user.userId === selectedFriend.userId
                             ).length === 0 ? (
                               <p className="ig-empty-drawer-note">No recent ratings from this friend yet.</p>
@@ -726,7 +745,11 @@ export default function FriendsActivity({ userId }) {
                         onChange={(e) => setMovieSearchQuery(e.target.value)}
                       />
                       <div className="ig-picker-list">
-                        {filteredCatalogMovies.map((m) => (
+                        {catalog.error && <LoadError message={catalog.error} onRetry={catalog.reload} />}
+                        {!catalog.error && !catalog.loading && catalog.movies.length === 0 && (
+                          <p className="ig-empty-drawer-note">No movies found.</p>
+                        )}
+                        {catalog.movies.map((m) => (
                           <div
                             key={m.movieId}
                             className="ig-picker-item"
@@ -816,7 +839,9 @@ export default function FriendsActivity({ userId }) {
               </div>
 
               <div className="ig-users-grid">
-                {allUsers.length === 0 ? (
+                {usersError ? (
+                  <LoadError message={usersError} onRetry={fetchAllUsers} />
+                ) : allUsers.length === 0 ? (
                   <div className="ig-empty-inbox">
                     <p>No other registered users found yet.</p>
                   </div>

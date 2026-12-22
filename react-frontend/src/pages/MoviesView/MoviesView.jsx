@@ -1,8 +1,10 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
+import LoadError from "../../components/Common/LoadError";
+import Pager from "../../components/Common/Pager";
 import MovieDetailModal from "../../components/MovieDetailModal/MovieDetailModal";
 import { getFallbackPoster, getVerifiedPosterUrl } from "../../services/tmdbService";
 import { formatAverageRating } from "../../services/displayHelpers";
-import { getMovies } from "../../services/movieService";
+import useMovieSearch from "../../hooks/useMovieSearch";
 
 const ALL_GENRES = [
   "All",
@@ -22,81 +24,26 @@ const ALL_GENRES = [
   "Thriller",
 ];
 
-export default function MoviesView({
-  userId,
-  onWatchlistAdded,
-  searchMovies,
-  averageRatings,
-  ratingInputs,
-  handleRatingChange,
-  submitRating,
-}) {
+export default function MoviesView({ userId, onWatchlistAdded }) {
   const [searchTerm, setSearchTerm] = useState("");
-  const [movies, setMovies] = useState([]);
   const [selectedGenre, setSelectedGenre] = useState("All");
   const [minRating, setMinRating] = useState(0);
   const [minYear, setMinYear] = useState(1900);
   const [sortBy, setSortBy] = useState("RATING_DESC");
   const [selectedMovie, setSelectedMovie] = useState(null);
-  const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    setLoading(true);
-    getMovies()
-      .then((list) => {
-        setMovies(list);
-        setLoading(false);
-      })
-      .catch(() => {
-        setMovies([]);
-        setLoading(false);
-      });
-  }, []);
+  const { movies, count, loading, error, page, pageCount, setPage, reload } = useMovieSearch({
+    keyword: searchTerm.trim(),
+    genre: selectedGenre === "All" ? "" : selectedGenre,
+    minRating,
+    minYear: minYear > 1900 ? minYear : 0,
+    sort: sortBy,
+  });
 
-  // Filter and sort movies locally
-  const filteredMovies = movies
-    .filter((movie) => {
-      // Title search
-      const normalizedSearch = searchTerm.trim().toLowerCase();
-      if (normalizedSearch) {
-        const title = String(movie.title || "").toLowerCase();
-        const genreStr = Array.isArray(movie.genres) ? movie.genres.join(" ") : String(movie.genre || "");
-        if (!title.includes(normalizedSearch) && !genreStr.toLowerCase().includes(normalizedSearch)) {
-          return false;
-        }
-      }
-
-      // Genre filter
-      if (selectedGenre !== "All") {
-        const genreStr = Array.isArray(movie.genres) ? movie.genres.join(" ") : String(movie.genre || "");
-        if (!genreStr.toLowerCase().includes(selectedGenre.toLowerCase())) {
-          return false;
-        }
-      }
-
-      // Year filter
-      const year = Number(movie.releaseYear || 0);
-      if (year < minYear && year > 0) return false;
-
-      // Rating filter
-      const avg = Number(movie.averageRating || averageRatings[movie.movieId] || 0);
-      if (avg < minRating) return false;
-
-      return true;
-    })
-    .sort((a, b) => {
-      const ratingA = Number(a.averageRating || averageRatings[a.movieId] || 0);
-      const ratingB = Number(b.averageRating || averageRatings[b.movieId] || 0);
-      const yearA = Number(a.releaseYear || 0);
-      const yearB = Number(b.releaseYear || 0);
-
-      if (sortBy === "RATING_DESC") return ratingB - ratingA;
-      if (sortBy === "RATING_ASC") return ratingA - ratingB;
-      if (sortBy === "YEAR_DESC") return yearB - yearA;
-      if (sortBy === "YEAR_ASC") return yearA - yearB;
-      if (sortBy === "TITLE_ASC") return String(a.title).localeCompare(String(b.title));
-      return 0;
-    });
+  const goToPage = (next) => {
+    setPage(next);
+    window.scrollTo({ top: 0 });
+  };
 
   return (
     <div className="movies-view-container">
@@ -180,18 +127,20 @@ export default function MoviesView({
       {/* Movie Results Grid */}
       <div className="catalog-results-header">
         <h3>
-          Showing {filteredMovies.length} movies{" "}
+          {error ? "Movies" : `${count} ${count === 1 ? "movie" : "movies"}`}{" "}
           {selectedGenre !== "All" && <span className="active-filter-badge">Genre: {selectedGenre}</span>}
         </h3>
       </div>
 
-      {loading ? (
+      {error ? (
+        <LoadError message={error} onRetry={reload} />
+      ) : loading && movies.length === 0 ? (
         <div className="loading-spinner-box">
           <p>Loading movie catalog...</p>
         </div>
-      ) : filteredMovies.length > 0 ? (
+      ) : movies.length > 0 ? (
         <div className="movie-grid-container">
-          {filteredMovies.map((movie) => {
+          {movies.map((movie) => {
             const fallback = getFallbackPoster(movie.title, movie.genres || movie.genre, movie.movieId);
             const posterUrl = movie.posterUrl || getVerifiedPosterUrl(movie.title, movie.releaseYear);
 
@@ -227,7 +176,7 @@ export default function MoviesView({
                   </h4>
                   <div className="card-meta">
                     <span className="card-rating">
-                      ⭐ {formatAverageRating(movie.averageRating ?? averageRatings[movie.movieId])}
+                      ⭐ {formatAverageRating(movie.averageRating)}
                     </span>
                     <span className="card-year">{movie.releaseYear || "N/A"}</span>
                   </div>
@@ -242,13 +191,18 @@ export default function MoviesView({
         </div>
       )}
 
+      {!error && <Pager page={page} pageCount={pageCount} onChange={goToPage} disabled={loading} />}
+
       {/* Movie Detail Modal */}
       {selectedMovie && (
         <MovieDetailModal
           movie={selectedMovie}
           onClose={() => setSelectedMovie(null)}
           userId={userId}
-          onWatchlistAdded={onWatchlistAdded}
+          onWatchlistAdded={(saved) => {
+            onWatchlistAdded?.(saved);
+            reload(); // the average rating may have changed
+          }}
         />
       )}
     </div>

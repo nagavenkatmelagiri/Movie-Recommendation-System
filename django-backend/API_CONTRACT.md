@@ -102,7 +102,9 @@ Verified against the Spring Boot source files in `springboot-backend/movie-recom
 - **GET `/movies`** & **GET `/api/movies/`**
   - **Auth Required:** No (public browsing)
   - **Query Parameters:**
-    - `q` / `title` / `search` (case-insensitive partial title match, trimmed)
+    - `q` / `title` / `search` (case-insensitive partial title match, trimmed; "The Matrix" also finds "Matrix, The (1999)", likewise for A and An)
+    - `keyword` (like `q`, but also matches the genre)
+    - `minYear`, `minRating` (lowest release year and average rating; not a number returns `400 Bad Request`)
     - `genre` (case-insensitive substring match, trimmed; `"all"` ignored)
     - A NUL character in a text parameter returns `400 Bad Request` (also on `/movies/search`).
     - `releaseYear` / `release_year` (integer filter; non-integer returns `400 Bad Request`)

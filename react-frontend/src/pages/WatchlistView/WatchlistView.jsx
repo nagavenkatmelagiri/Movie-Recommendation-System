@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import LoadError from "../../components/Common/LoadError";
 import MovieDetailModal from "../../components/MovieDetailModal/MovieDetailModal";
 import { getFallbackPoster, getVerifiedPosterUrl } from "../../services/tmdbService";
 import { extractApiErrorMessage } from "../../services/apiConfig";
@@ -26,6 +27,7 @@ export default function WatchlistView({
   const [loading, setLoading] = useState(true);
 
   const [errorMsg, setErrorMsg] = useState("");
+  const [loadError, setLoadError] = useState("");
   const normalizedUserId = Number(userId) || 0;
 
   const fetchWatchlist = () => {
@@ -36,13 +38,14 @@ export default function WatchlistView({
     }
     setLoading(true);
     setErrorMsg("");
+    setLoadError("");
     getWatchlist(normalizedUserId)
       .then((rawList) => {
         setMovies(rawList);
         setLoading(false);
       })
       .catch((err) => {
-        setErrorMsg(extractApiErrorMessage(err, "Unable to load watchlist."));
+        setLoadError(extractApiErrorMessage(err, "Unable to load watchlist."));
         setMovies([]);
         setLoading(false);
       });
@@ -71,7 +74,7 @@ export default function WatchlistView({
     return status === activeTab;
   });
 
-  // Calculate statistics
+  // Calculate statistics. Without a loaded list the numbers are unknown, not zero.
   const counts = {
     ALL: movies.length,
     PLAN_TO_WATCH: movies.filter((m) => (m.status || "PLAN_TO_WATCH") === "PLAN_TO_WATCH").length,
@@ -79,6 +82,12 @@ export default function WatchlistView({
     COMPLETED: movies.filter((m) => m.status === "COMPLETED").length,
     FAVORITE: movies.filter((m) => m.status === "FAVORITE").length,
   };
+
+  if (loadError) {
+    Object.keys(counts).forEach((key) => {
+      counts[key] = "–";
+    });
+  }
 
   return (
     <div className="watchlist-view-container">
@@ -132,6 +141,8 @@ export default function WatchlistView({
         <div className="loading-spinner-box">
           <p>Loading your watchlist...</p>
         </div>
+      ) : loadError ? (
+        <LoadError message={loadError} onRetry={fetchWatchlist} />
       ) : filteredList.length > 0 ? (
         <div className="watchlist-movie-grid">
           {filteredList.map((movie) => {

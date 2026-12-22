@@ -3303,6 +3303,21 @@ body {
   color: var(--text-muted);
 }
 
+.catalog-pager {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin: 24px 0;
+  color: var(--text-muted);
+}
+
+.catalog-pager button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
 /* Message counts */
 .user-message-counts {
   text-align: center;

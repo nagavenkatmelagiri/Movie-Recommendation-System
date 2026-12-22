@@ -148,6 +148,17 @@ test("C2: a recommendation service that is warming up or down does not look like
   assert.match(renderToStaticMarkup(React.createElement(HealthCards, { health })), /WARMING UP/);
 });
 
+test("B2: load errors offer a retry and the pager shows only when there are more pages", async () => {
+  const { default: LoadError } = await vite.ssrLoadModule("/src/components/Common/LoadError.jsx");
+  const { default: Pager } = await vite.ssrLoadModule("/src/components/Common/Pager.jsx");
+  const show = (type, props) => renderToStaticMarkup(React.createElement(type, props));
+  assert.match(show(LoadError, { message: "Server is down." }), /role="alert".*Server is down\..*Try again/s);
+  assert.equal(show(Pager, { page: 1, pageCount: 1 }), "");
+  const first = show(Pager, { page: 1, pageCount: 162 });
+  assert.match(first, /disabled=""[^>]*>← Previous/);
+  assert.match(first, /Page (<!-- -->)?1(<!-- -->)? of (<!-- -->)?162/);
+});
+
 test("A4: no invented ratings, presence or synopsis remain in the views", async () => {
   const { readFileSync } = await import("node:fs");
   const read = (file) => readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8");

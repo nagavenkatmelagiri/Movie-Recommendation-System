@@ -472,6 +472,35 @@ test("A5: quick add sends no status, notes or rating, and reports the entry that
   }
 });
 
+test("B2: a catalog page sends only the filters in use and returns the total", async () => {
+  const sent = [];
+  const restore = withMockAdapter(async (config) => {
+    sent.push([config.url, config.params]);
+    return makeAxiosResponse(config, 200, { count: 3883, next: null, previous: null, results: [{ movieId: 1 }] });
+  });
+  try {
+    const data = await movieService.getMoviePage({ page: 2, keyword: "the matrix", genre: "", minRating: 0, minYear: 1990 });
+    assert.deepEqual(data, { movies: [{ movieId: 1 }], count: 3883 });
+  } finally {
+    restore();
+  }
+  assert.deepEqual(sent, [["/movies", { page: 2, pageSize: 24, keyword: "the matrix", minYear: 1990 }]]);
+});
+
+test("B2: no page downloads the whole catalog or swallows a failed load", () => {
+  const read = (file) => fs.readFileSync(path.resolve("src", file), "utf8");
+  for (const file of [
+    "App.jsx",
+    "pages/MoviesView/MoviesView.jsx",
+    "pages/AdminView/AdminView.jsx",
+    "pages/DashboardView/DashboardView.jsx",
+    "components/FriendsActivity/FriendsActivity.jsx",
+  ]) {
+    assert.equal(/\bgetMovies\b/.test(read(file)), false, file);
+    assert.equal(/catch\(\(\) => \[\]\)/.test(read(file)), false, file);
+  }
+});
+
 test("C1: the MovieLens ID is sent as a number when given and left out when empty", async () => {
   const bodies = [];
   const restore = withMockAdapter(async (config) => {

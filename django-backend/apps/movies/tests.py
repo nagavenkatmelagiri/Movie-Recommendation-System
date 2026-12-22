@@ -158,6 +158,48 @@ class MovieAPITests(TestCase):
         self.assertEqual(self.client.get('/movies?releaseYear=notanint').status_code, 400)
         self.assertEqual(self.client.get('/movies?sort=INVALID').status_code, 400)
 
+    def test_leading_articles_match_movielens_titles(self):
+        for title, year in (
+            ('Matrix, The (1999)', 1999), ('Bug\'s Life, A (1998)', 1998), ('Ideal Husband, An (1999)', 1999),
+            ('Matrix Reloaded (2003)', 2003), ('There\'s Something About Mary (1998)', 1998),
+            ('City of Lost Children, The (Cité des enfants perdus, La) (1995)', 1995), ('The Thing (1982)', 1982),
+        ):
+            Movie.objects.create(title=title, genre='Drama', release_year=year)
+
+        def found(query):
+            return sorted(m['title'].split(' (')[0] for m in self.client.get('/movies', {'q': query}).data)
+
+        for query in ('The Matrix', 'the  matrix', 'The Mat', 'The Matrix (1999)', 'Matrix, The'):
+            self.assertEqual(found(query), ['Matrix, The'], query)
+        self.assertEqual(found('A Bug\'s Life'), ['Bug\'s Life, A'])
+        self.assertEqual(found('an ideal husband'), ['Ideal Husband, An'])
+        self.assertEqual(found('The City of Lost Children'), ['City of Lost Children, The'])
+        self.assertEqual(found('The Thing'), ['The Thing'])
+        self.assertEqual(found('matrix'), ['Matrix Reloaded', 'Matrix, The'])
+        self.assertEqual(found('The Matrix (2003)'), [])
+        self.assertEqual(found('A Matrix'), [])
+        self.assertEqual(found('The (.*'), [])
+        self.assertTrue(Movie.objects.filter(title='Matrix, The (1999)').exists())
+
+    def test_keyword_and_minimum_filters_cover_every_page(self):
+        for i in range(30):
+            Movie.objects.create(title=f'Film {i:02d}', genre='Comedy', release_year=1970 + i)
+        last = Movie.objects.create(title='Zulu, The (1964)', genre='War|Drama', release_year=1964)
+        Rating.objects.create(user=self.user1, movie=last, score=4)
+
+        def titles(**params):
+            return [m['title'] for m in self.client.get('/movies', {'page': 1, 'pageSize': 5, **params}).data['results']]
+
+        self.assertEqual(titles(keyword='war'), ['Zulu, The (1964)'])
+        self.assertEqual(titles(keyword='the zulu'), ['Zulu, The (1964)'])
+        self.assertEqual(titles(minRating='3.5'), ['Zulu, The (1964)'])
+        self.assertEqual(titles(minYear='1998', sort='YEAR_ASC'), ['Film 28', 'Film 29'])
+        self.assertEqual(self.client.get('/movies?page=1&pageSize=5&keyword=comedy').data['count'], 30)
+        # `q` still matches titles only
+        self.assertEqual(titles(q='war'), [])
+        for bad in ('minYear=x', 'minYear=1.5', 'minRating=nan', 'minRating=abc', 'minYear=99999999999', 'keyword=%00'):
+            self.assertEqual(self.client.get(f'/movies?{bad}').status_code, 400, bad)
+
     def test_null_characters_in_search_return_400(self):
         for url in (
             '/movies?q=mat%00rix', '/movies?title=%00', '/movies?search=a%00', '/api/movies/?genre=Sci%00Fi',

@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import Icon from "./Icon";
 
 /** A password input that can show what was typed. A new password also lists Django's rules. */
-export default function PasswordField({ id, label = "Password", value, onChange, isNew = false }) {
+export default function PasswordField({ id, label = "Password", value, onChange, isNew = false, placeholder }) {
   const [visible, setVisible] = useState(false);
   return (
     <div className="field">
@@ -13,7 +13,7 @@ export default function PasswordField({ id, label = "Password", value, onChange,
           type={visible ? "text" : "password"}
           className="input"
           autoComplete={isNew ? "new-password" : "current-password"}
-          placeholder="••••••••"
+          placeholder={placeholder}
           value={value}
           onChange={(e) => onChange(e.target.value)}
           aria-describedby={isNew ? `${id}-rules` : undefined}

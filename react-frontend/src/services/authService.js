@@ -40,6 +40,12 @@ export async function fetchCurrentUser() {
   return res.data;
 }
 
+/** Counts, taste and films for the profile page. */
+export async function fetchMyActivity() {
+  const res = await api.get("/auth/me/activity");
+  return res.data;
+}
+
 export async function updateName(name) {
   const { data } = await api.patch("/auth/me", { name });
   setAuthSession({ ...getStoredUser(), userId: data.userId, email: data.email, role: data.role, name: data.name });

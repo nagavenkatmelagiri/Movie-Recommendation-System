@@ -292,7 +292,7 @@ function AppContent() {
           path="/profile"
           element={
             <ProtectedRoute token={token}>
-              <ProfileView />
+              <ProfileView onWatchlistAdded={handleWatchlistAdded} />
             </ProtectedRoute>
           }
         />

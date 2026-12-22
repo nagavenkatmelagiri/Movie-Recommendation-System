@@ -76,6 +76,9 @@ Verified against the Spring Boot source files in `springboot-backend/movie-recom
 - **PATCH `/auth/me`** & **PATCH `/api/auth/me/`**
   - **Auth Required:** Yes. **Request:** `{"name": "New Name"}` (required, not blank, at most 255 characters). Other fields are ignored.
   - **Response (`200 OK`):** the profile, as for `GET /auth/me`.
+- **GET `/auth/me/activity`** & **GET `/api/auth/me/activity/`**
+  - **Auth Required:** Yes. Always about the signed-in person; there is no parameter for someone else.
+  - **Response (`200 OK`):** `filmsRated`, `reviews`, `watchlist`, `followers`, `following` (counts); `taste` (`averageRating`, `likedCount`, and `topGenres` as `name` and `count` among films rated 4 or 5), or `null` below `tasteNeeds` ratings; `recentlyRated` (up to 6 movies as in the catalog, with `myScore`) and `favorites` (up to 6 from the watchlist).
 - **POST `/auth/password`** & **POST `/api/auth/password/`**
   - **Auth Required:** Yes. **Request:** `{"currentPassword": "...", "newPassword": "..."}`
   - **Response (`200 OK`):** `{"token": "...", "tokenType": "Bearer", "refreshToken": "..."}`. All earlier refresh tokens of this person stop working; earlier access tokens end within 15 minutes.

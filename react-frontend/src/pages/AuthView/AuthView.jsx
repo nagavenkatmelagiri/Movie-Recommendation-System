@@ -81,7 +81,7 @@ export default function AuthView({
               required
             />
           </label>
-          <PasswordField id="auth-password" value={password} onChange={setPassword} isNew={!isLogin} />
+          <PasswordField id="auth-password" value={password} onChange={setPassword} isNew={!isLogin} placeholder="••••••••" />
           <button type="submit" className="btn btn-primary" disabled={authLoading}>
             {submitLabel}
           </button>

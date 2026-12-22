@@ -13,6 +13,8 @@ const vite = await createServer({
   cacheDir: path.join(os.tmpdir(), `moviezone-vite-tests-${process.pid}`),
   server: { middlewareMode: true, hmr: false, ws: false, watch: null },
   optimizeDeps: { noDiscovery: true, include: [] },
+  // The ES version of the router; Node would get the CommonJS one
+  ssr: { noExternal: [/react-router/], resolve: { conditions: ["module-sync", "module", "import", "default"] } },
 });
 test.after(() => vite.close());
 
@@ -215,4 +217,26 @@ test("D-2: the browser gets VITE_API_BASE_URL, and a production build without it
     if (before === undefined) delete process.env.VITE_API_BASE_URL;
     else process.env.VITE_API_BASE_URL = before;
   }
+});
+
+test("the profile shows taste only with enough ratings, and cards show my own stars", async () => {
+  const { MemoryRouter } = await vite.ssrLoadModule("react-router-dom");
+  const { Taste } = await vite.ssrLoadModule("/src/pages/ProfileView/ProfileView.jsx");
+  const taste = (activity) =>
+    renderToStaticMarkup(React.createElement(MemoryRouter, null, React.createElement(Taste, { activity: { tasteNeeds: 5, ...activity } })));
+  assert.match(taste({ filmsRated: 4, taste: null }), /Rate 1 more film to see/);
+  assert.match(taste({ filmsRated: 1, taste: null }), /Rate 4 more films to see/);
+  const shown = taste({
+    filmsRated: 9,
+    taste: { averageRating: 4, likedCount: 7, topGenres: [{ name: "Drama", count: 4 }, { name: "Crime", count: 1 }] },
+  });
+  assert.match(shown, /<strong>4\.0<\/strong>/);
+  assert.match(shown, /width:100%.*4 films.*width:25%.*1 film</s);
+  assert.match(taste({ filmsRated: 5, taste: { averageRating: 2, likedCount: 0, topGenres: [] } }), /Give a film 4 or 5 stars/);
+
+  const movie = { movieId: 1, title: "Heat (1995)", releaseYear: 1995, genre: "Crime", averageRating: 3.5 };
+  const card = (props) => render("/src/components/Common/MovieCard.jsx", { movie, onOpen() {}, ...props });
+  assert.match(await card({ myScore: 4 }), /aria-label="Your rating: 4 of 5 stars"/);
+  assert.doesNotMatch(await card({ myScore: 4 }), /3\.5/);
+  assert.match(await card({}), /★ 3\.5/);
 });

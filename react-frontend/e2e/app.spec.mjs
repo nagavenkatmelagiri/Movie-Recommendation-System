@@ -67,15 +67,19 @@ test("change the name and the password on the profile page", async ({ page, requ
   await page.reload();
   await expect(page.getByLabel("Name")).toHaveValue("Changed Name");
 
+  await page.getByRole("button", { name: "Change password" }).click();
+  await expect(page.getByLabel("Current password", { exact: true })).toBeFocused();
+  await expect(page.getByLabel("Current password", { exact: true })).not.toHaveAttribute("placeholder");
   const change = async (current) => {
     await page.getByLabel("Current password", { exact: true }).fill(current);
     await page.getByLabel("New password", { exact: true }).fill(newPassword);
-    await page.getByRole("button", { name: "Change password" }).click();
+    await page.getByRole("button", { name: "Save new password" }).click();
   };
   await change("not-my-password");
   await expect(page.getByText("Your current password is not right.")).toBeVisible();
   await change(PASSWORD);
   await expect(page.getByText("Your password is changed.")).toBeVisible();
+  await expect(page.getByLabel("New password", { exact: true })).toHaveCount(0);
 
   // This session goes on, also when it needs a new token; the other one ends
   for (const tab of [page, otherPage]) {
@@ -88,6 +92,50 @@ test("change the name and the password on the profile page", async ({ page, requ
   const login = (password) => request.post(`${API}/auth/login`, { data: { email: user.email, password } });
   expect((await login(PASSWORD)).status()).toBe(401);
   expect((await login(newPassword)).status()).toBe(200);
+});
+
+test("the profile shows my numbers, taste, rated films and favorites", async ({ page, request }) => {
+  const user = await createUser(request, "Filmfan");
+  await signIn(page, user.email);
+  await page.goto("/profile");
+  await expect(page.getByRole("heading", { level: 1, name: "Filmfan" })).toBeVisible();
+  await expect(page.getByText("You haven't rated any films yet. Rate 5 to see your favorite genres here.")).toBeVisible();
+  await page.getByRole("button", { name: "Edit profile" }).click();
+  await expect(page.getByLabel("Name")).toBeFocused();
+
+  const movies = await (await request.get(`${API}/movies?page=1`)).json();
+  for (const [i, movie] of movies.results.slice(0, 5).entries()) {
+    await user.post("/ratings", { score: i === 4 ? 2 : 4, reviewText: i ? null : "Good.", movie: { movieId: movie.movieId } });
+  }
+  await user.post("/watchlist", { movieId: movies.results[0].movieId, status: "FAVORITE" });
+  await page.reload();
+  const numbers = page.getByRole("list", { name: "Your numbers" });
+  for (const text of ["5 films rated", "1 review", "1 on your watchlist", "0 followers", "0 following"]) {
+    await expect(numbers.getByRole("link", { name: text, exact: true })).toBeVisible();
+  }
+  await expect(page.getByText("From the 4 films you gave 4 or 5 stars.")).toBeVisible();
+  const rated = page.locator("#rated .movie-card");
+  await expect(rated).toHaveCount(5);
+  await expect(rated.first().getByRole("img", { name: "Your rating: 2 of 5 stars" })).toBeVisible();
+  await expect(page.locator("#favorites .movie-card")).toHaveCount(1);
+
+  // A rating changed in the film window shows up when it closes
+  await rated.first().getByRole("button").click();
+  await dialog(page).getByRole("button", { name: /^5 Stars/ }).click();
+  await dialog(page).getByRole("button", { name: "Save Changes" }).click();
+  await expect(dialog(page).getByText("Saved!")).toBeVisible();
+  await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+  await expect(rated.first().getByRole("img", { name: "Your rating: 5 of 5 stars" })).toBeVisible();
+
+  await page.route("**/auth/me/activity", (route) => route.fulfill({ status: 503, json: { detail: "Busy." } }));
+  await page.reload();
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(page.getByLabel("Name")).toHaveValue("Filmfan");
+  await page.unroute("**/auth/me/activity");
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(rated).toHaveCount(5);
+  await numbers.getByRole("link", { name: /watchlist/ }).click();
+  await expect(page).toHaveURL(/\/watchlist/);
 });
 
 test("data left by the old site or an expired session does not stop anyone from signing in", async ({ page, request }) => {

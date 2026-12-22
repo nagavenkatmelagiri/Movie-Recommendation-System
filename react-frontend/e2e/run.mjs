@@ -53,7 +53,6 @@ const env = {
   E2E_PASSWORD: `E2e-${randomBytes(12).toString("hex")}`,
   E2E_API_URL: url(apiPort),
   VITE_API_BASE_URL: url(apiPort),
-  VITE_TMDB_API_KEY: "",
   E2E_API_WITHOUT_ML_URL: url(apiNoMlPort),
   E2E_WEB_URL: url(webPort),
 };

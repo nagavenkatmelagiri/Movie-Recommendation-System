@@ -38,8 +38,9 @@ test("A3: the movie dialog keeps private notes and the public review in separate
 });
 
 test("A4: posters and trailers are shown only for the exact film and year", async () => {
-  const tmdb = await vite.ssrLoadModule("/src/services/tmdbService.js");
-  const { getVerifiedPosterUrl: poster, getVerifiedTrailerUrl: trailer } = tmdb;
+  const media = await vite.ssrLoadModule("/src/services/filmMedia.js");
+  const { getVerifiedPosterUrl: poster, getTrailerUrl } = media;
+  const trailer = (title, releaseYear) => getTrailerUrl({ title, releaseYear });
 
   // Exact films still work, including MovieLens-style titles
   assert.match(trailer("Matrix, The (1999)", 1999), /vKQi3bBA1y8/);
@@ -66,8 +67,8 @@ test("A4: posters and trailers are shown only for the exact film and year", asyn
   assert.equal(trailer("Avatar", 2009), null);
   assert.equal(trailer("Titanic (1997)", 1997), null);
 
-  const meta = await tmdb.fetchMovieMetadata("Heat (1995)", 1995, 6);
-  assert.deepEqual(meta, { posterUrl: null, backdropUrl: null, overview: null, embedTrailerUrl: null });
+  // What Django sends wins over the list
+  assert.match(getTrailerUrl({ title: "The Matrix", releaseYear: 1999, trailerKey: "abcdefghijk" }), /embed\/abcdefghijk\?/);
 });
 
 test("films without a poster get a title card with their name as people write it", async () => {
@@ -94,16 +95,15 @@ test("films without a poster get a title card with their name as people write it
   assert.match(matrix, />The Matrix</);
 });
 
-test("A4: a TMDB search result is used only when title and year both match", async () => {
-  const { pickTmdbMatch } = await vite.ssrLoadModule("/src/services/tmdbService.js");
-  const results = [
-    { id: 1, title: "Goodfellas", release_date: "1990-09-12" },
-    { id: 2, title: "Go", release_date: "2007-01-01" },
-    { id: 3, title: "Go", release_date: "1999-04-09" },
-  ];
-  assert.equal(pickTmdbMatch(results, "Go (1999)", 1999).id, 3);
-  assert.equal(pickTmdbMatch(results.slice(0, 2), "Go (1999)", 1999), null);
-  assert.equal(pickTmdbMatch(undefined, "Go", 1999), null);
+test("the website itself never talks to TMDB's API or holds a key", async () => {
+  const { readdirSync, readFileSync } = await import("node:fs");
+  const src = new URL("../src/", import.meta.url);
+  for (const file of readdirSync(src, { recursive: true }).filter((name) => /\.jsx?$/.test(name))) {
+    assert.doesNotMatch(readFileSync(new URL(file.replaceAll("\\", "/"), src), "utf8"), /api\.themoviedb|TMDB_API_KEY/, file);
+  }
+  const credits = await render("/src/components/Common/SiteCredits.jsx", {});
+  assert.match(credits, /This product uses the TMDB API but is not endorsed or certified by TMDB\./);
+  assert.match(credits, /<img[^>]+alt="TMDB"/);
 });
 
 test("A4: the movie dialog says when it has no rating, overview or trailer", async () => {
@@ -116,6 +116,11 @@ test("A4: the movie dialog says when it has no rating, overview or trailer", asy
 
   const real = await render(MODAL, { movie: { ...base, overview: "A real synopsis." }, userId: 1, onClose() {} });
   assert.match(real, /A real synopsis\./);
+
+  const complete = { ...base, posterUrl: "https://image.tmdb.org/t/p/w500/heat.jpg", trailerKey: "abcdefghijk" };
+  const withMedia = await render(MODAL, { movie: complete, userId: 1, onClose() {} });
+  assert.match(withMedia, /w500\/heat\.jpg/);
+  assert.match(withMedia, /Watch Trailer/);
 });
 
 test("A4: the admin health cards show only what the server reported", async () => {

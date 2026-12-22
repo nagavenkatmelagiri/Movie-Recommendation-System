@@ -5,7 +5,6 @@ import Icon from "../../components/Common/Icon";
 import LoadError from "../../components/Common/LoadError";
 import MovieCard from "../../components/Common/MovieCard";
 import MovieDetailModal from "../../components/MovieDetailModal/MovieDetailModal";
-import { fetchMovieMetadata } from "../../services/tmdbService";
 import { extractApiErrorMessage } from "../../services/apiConfig";
 import { displayTitle, formatAverageRating, formatQuickAddMessage, splitGenres } from "../../services/displayHelpers";
 import { getTrendingMovies } from "../../services/movieService";
@@ -30,12 +29,11 @@ export default function DashboardView({ userId, onWatchlistAdded }) {
   const [historyError, setHistoryError] = useState("");
   const [selectedMovie, setSelectedMovie] = useState(null);
   const [heroMovie, setHeroMovie] = useState(null);
-  const [heroMeta, setHeroMeta] = useState({ backdropUrl: null });
   const [loading, setLoading] = useState(true);
   const [quickAddPending, setQuickAddPending] = useState(false);
   const [quickAddFeedback, setQuickAddFeedback] = useState({ type: "", message: "" });
 
-  const heroPoster = usePoster(heroMovie || {}, heroMeta.posterUrl);
+  const heroPoster = usePoster(heroMovie || {});
 
   const normalizedUserId = Number(userId) || 0;
 
@@ -88,12 +86,6 @@ export default function DashboardView({ userId, onWatchlistAdded }) {
       const topPick = recs.length > 0 ? recs[0] : trend.length > 0 ? trend[0] : null;
       setHeroMovie(topPick);
       setLoading(false);
-
-      if (topPick) {
-        fetchMovieMetadata(topPick.title, topPick.releaseYear, topPick.movieId).then((metaData) => {
-          setHeroMeta(metaData);
-        });
-      }
     });
   }, [normalizedUserId]);
 
@@ -122,7 +114,6 @@ export default function DashboardView({ userId, onWatchlistAdded }) {
     <main className="page">
       {heroMovie && (
         <section className="hero" aria-label="Top pick">
-          {heroMeta.backdropUrl && <img className="hero-backdrop" src={heroMeta.backdropUrl} alt="" />}
           <div className="hero-art">
             <FilmArt movie={heroMovie} poster={heroPoster} plain />
           </div>
@@ -134,9 +125,7 @@ export default function DashboardView({ userId, onWatchlistAdded }) {
               {splitGenres(heroMovie).length > 0 && <span>{splitGenres(heroMovie).join(", ")}</span>}
               <span>{heroRatingLabel === "Not rated" ? heroRatingLabel : `★ ${heroRatingLabel} / 5`}</span>
             </p>
-            {(heroMovie.overview || heroMeta.overview) && (
-              <p className="hero-overview">{heroMovie.overview || heroMeta.overview}</p>
-            )}
+            {heroMovie.overview && <p className="hero-overview">{heroMovie.overview}</p>}
             <div className="button-row">
               <button type="button" className="btn btn-primary" onClick={() => openMovie(heroMovie)}>
                 View details

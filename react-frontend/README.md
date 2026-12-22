@@ -18,7 +18,6 @@ never put a secret here.
 - `VITE_API_BASE_URL`: the address of Django, without a path. Development uses
   `http://localhost:8000` if it is missing; `npm run build` stops instead.
 - `VITE_API_SLEEPS`: `true` on free hosting. The site then waits for a sleeping server and says so.
-- `VITE_TMDB_API_KEY`: optional, for posters and trailers from TMDB.
 
 `nginx.conf` is used by the Docker image. Its content security policy lists every host the website
 may contact, so add new ones there. The browser tests use the same policy.

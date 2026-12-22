@@ -1,7 +1,4 @@
-// Posters and trailers from TMDB, or from the short lists below
-
-const TMDB_API_KEY = import.meta.env.VITE_TMDB_API_KEY || "";
-const CACHE_KEY_PREFIX = "tmdb_poster_v15_";
+// Django sends the posters and trailers it has from TMDB. These short lists fill in for well-known films.
 
 // Poster images for well-known films, keyed by exact "title (year)"
 const POSTER_MAP = {
@@ -77,107 +74,8 @@ export function getVerifiedPosterUrl(title, releaseYear) {
   return lookUp(POSTER_MAP, title, releaseYear);
 }
 
-/** Trailer for exactly this film, or null when we do not have one. */
-export function getVerifiedTrailerUrl(title, releaseYear) {
-  const id = lookUp(YOUTUBE_TRAILER_MAP, title, releaseYear);
-  return id ? `https://www.youtube.com/embed/${id}?autoplay=1&rel=0` : null;
-}
-
-/** The TMDB search result that is this film, not merely the first result. */
-export function pickTmdbMatch(results, title, releaseYear) {
-  const wanted = mediaKey(title, releaseYear);
-  if (!wanted || !Array.isArray(results)) return null;
-  return (
-    results.find((r) =>
-      [r.title, r.original_title].some(
-        (name) => name && mediaKey(name, String(r.release_date || "").slice(0, 4)) === wanted
-      )
-    ) || null
-  );
-}
-
-export async function fetchMovieMetadata(title, releaseYear, movieId) {
-  if (!title) return { posterUrl: null, backdropUrl: null, overview: null, embedTrailerUrl: null };
-
-  const cleanTitle = String(title).replace(/\s*\(\d{4}\)\s*$/, "").trim();
-  const cacheKey = `${CACHE_KEY_PREFIX}${cleanTitle}_${releaseYear || 0}`;
-  const defaultEmbed = getVerifiedTrailerUrl(title, releaseYear);
-  const defaultPoster = getVerifiedPosterUrl(title, releaseYear);
-
-  // Check local cache
-  try {
-    const cached = localStorage.getItem(cacheKey);
-    if (cached) {
-      const parsed = JSON.parse(cached);
-      return {
-        ...parsed,
-        posterUrl: defaultPoster || parsed.posterUrl,
-        embedTrailerUrl: defaultEmbed || parsed.embedTrailerUrl,
-      };
-    }
-  } catch (e) {
-    // Ignore localStorage errors
-  }
-
-  // If TMDB API Key is configured, fetch real posters & video key dynamically
-  if (TMDB_API_KEY) {
-    try {
-      const yearQuery = releaseYear ? `&primary_release_year=${releaseYear}` : "";
-      const response = await fetch(
-        `https://api.themoviedb.org/3/search/movie?api_key=${TMDB_API_KEY}&query=${encodeURIComponent(normalizeTitle(title))}${yearQuery}`
-      );
-      const data = await response.json();
-
-      const match = pickTmdbMatch(data.results, title, releaseYear);
-      if (match) {
-        let trailerKey = null;
-
-        try {
-          const videoRes = await fetch(
-            `https://api.themoviedb.org/3/movie/${match.id}/videos?api_key=${TMDB_API_KEY}`
-          );
-          const videoData = await videoRes.json();
-          if (videoData.results && videoData.results.length > 0) {
-            const trailer = videoData.results.find(
-              (v) => v.site === "YouTube" && v.type === "Trailer"
-            );
-            if (trailer) {
-              trailerKey = trailer.key;
-            }
-          }
-        } catch (videoErr) {
-          // Fall back
-        }
-
-        const embedUrl = trailerKey
-          ? `https://www.youtube.com/embed/${trailerKey}?autoplay=1&rel=0`
-          : defaultEmbed;
-
-        const result = {
-          posterUrl: match.poster_path ? `https://image.tmdb.org/t/p/w500${match.poster_path}` : defaultPoster,
-          backdropUrl: match.backdrop_path ? `https://image.tmdb.org/t/p/w1280${match.backdrop_path}` : null,
-          overview: match.overview || null,
-          tmdbRating: match.vote_average ? match.vote_average.toFixed(1) : null,
-          embedTrailerUrl: embedUrl,
-        };
-
-        try {
-          localStorage.setItem(cacheKey, JSON.stringify(result));
-        } catch (e) {}
-
-        return result;
-      }
-    } catch (err) {
-      console.warn("TMDB fetch failed, using stored images only:", err);
-    }
-  }
-
-  const result = {
-    posterUrl: defaultPoster,
-    backdropUrl: null,
-    overview: null,
-    embedTrailerUrl: defaultEmbed,
-  };
-
-  return result;
+/** Address of the trailer's player: the one from TMDB, else from the list above, or null. */
+export function getTrailerUrl({ trailerKey, title, releaseYear }) {
+  const id = trailerKey || lookUp(YOUTUBE_TRAILER_MAP, title, releaseYear);
+  return id ? `https://www.youtube.com/embed/${encodeURIComponent(id)}?autoplay=1&rel=0` : null;
 }

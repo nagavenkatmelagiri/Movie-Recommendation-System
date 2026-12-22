@@ -131,8 +131,23 @@ test("the security policy allows the hosts the site uses and blocks others", asy
     return found.sort();
   });
   expect(blocked).toEqual([
-    "data.example", "fonts.example", "fonts.googleapis.com", "fonts.gstatic.com", "frames.example", "scripts.example", "styles.example",
+    "api.themoviedb.org", "data.example", "fonts.example", "fonts.googleapis.com", "fonts.gstatic.com", "frames.example", "scripts.example", "styles.example",
   ]);
+});
+
+test("a film with TMDB data shows its poster, description and trailer, and TMDB is credited", async ({ page, request }) => {
+  const poster = "https://image.tmdb.org/t/p/w500/sample118.png";
+  const pixel = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
+  await page.route(poster, (route) => route.fulfill({ contentType: "image/png", body: pixel }));
+  await signIn(page, (await createUser(request, "Poster")).email);
+  await page.goto("/movies");
+  await page.getByPlaceholder(/Search by title/).fill("Sample Film 118");
+  await expect(card(page, "Sample Film 118").locator(`img[src="${poster}"]`)).toBeVisible();
+  await card(page, "Sample Film 118").click();
+  await expect(dialog(page)).toContainText("A description from TMDB.");
+  await dialog(page).getByRole("button", { name: "Watch Trailer" }).click();
+  await expect(dialog(page).locator("iframe")).toHaveAttribute("src", /^https:\/\/www\.youtube\.com\/embed\/sample-t118\?/);
+  await expect(page.getByText("This product uses the TMDB API but is not endorsed or certified by TMDB.")).toBeAttached();
 });
 
 test("browse the catalog by page, search and filters", async ({ page, request }) => {

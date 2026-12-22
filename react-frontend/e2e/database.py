@@ -62,7 +62,15 @@ def create(folder):
     run_on_server('CREATE DATABASE {} TEMPLATE template0')
     call_command('migrate', verbosity=0)
     call_command('import_movielens', '--path', str(folder))
+    from django.utils import timezone
+
     from apps.accounts.models import User
+    from apps.movies.models import Movie
+
+    Movie.objects.filter(movielens_id=118).update(
+        tmdb_poster_path='/sample118.png', tmdb_overview='A description from TMDB.',
+        tmdb_trailer_key='sample-t118', tmdb_fetched_at=timezone.now(),
+    )
 
     User.objects.create_superuser(email='admin@e2e.test', password=os.environ['E2E_PASSWORD'], name='E2E Admin')
 

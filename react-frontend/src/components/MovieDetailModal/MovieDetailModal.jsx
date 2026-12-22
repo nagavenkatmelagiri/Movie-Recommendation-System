@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
-import { fetchMovieMetadata } from "../../services/tmdbService";
+import { getTrailerUrl } from "../../services/filmMedia";
 import Dialog from "../Common/Dialog";
 import FilmArt, { usePoster } from "../Common/FilmArt";
 import Icon from "../Common/Icon";
@@ -17,7 +17,6 @@ export default function MovieDetailModal({
   onWatchlistAdded,
   currentWatchlistStatus,
 }) {
-  const [meta, setMeta] = useState({ posterUrl: null, backdropUrl: null, overview: null, embedTrailerUrl: null });
   // A friend's watchlist item also carries a status and rating. Only start from the user's own.
   const ownEntry = Number(movie.userId) === Number(userId) ? movie : null;
   const [selectedStatus, setSelectedStatus] = useState(
@@ -32,7 +31,8 @@ export default function MovieDetailModal({
   const editedRef = useRef({});
   const [isSaved, setIsSaved] = useState(false);
   const [showTrailer, setShowTrailer] = useState(false);
-  const poster = usePoster(movie, meta.posterUrl);
+  const poster = usePoster(movie);
+  const trailerUrl = getTrailerUrl(movie);
   const [saveError, setSaveError] = useState("");
 
   useEffect(() => {
@@ -72,12 +72,6 @@ export default function MovieDetailModal({
           }
         });
     }
-
-    fetchMovieMetadata(movie.title, movie.releaseYear, movie.movieId)
-      .then((data) => {
-        if (isMounted) setMeta(data);
-      })
-      .catch(() => {}); // the dialog works without a poster or trailer
 
     return () => {
       isMounted = false;
@@ -132,7 +126,6 @@ export default function MovieDetailModal({
   return (
     <Dialog labelledBy="movie-dialog-title" className="cinematic-modal" onClose={onClose}>
       <header className="film-header">
-        {meta.backdropUrl && <img className="hero-backdrop" src={meta.backdropUrl} alt="" />}
         <div className={`film-header-art ${poster.url ? "" : "no-poster"}`}>
           <FilmArt movie={movie} poster={poster} plain />
         </div>
@@ -146,9 +139,9 @@ export default function MovieDetailModal({
             <span>{rating === "Not rated" ? rating : `★ ${rating} / 5`}</span>
           </p>
           <p className="film-overview">
-            {movie.overview || meta.overview || "No overview is available for this movie."}
+            {movie.overview || "No overview is available for this movie."}
           </p>
-          {meta.embedTrailerUrl ? (
+          {trailerUrl ? (
             <button
               type="button"
               className="btn trailer-play-btn"
@@ -165,10 +158,10 @@ export default function MovieDetailModal({
         </div>
       </header>
 
-      {showTrailer && meta.embedTrailerUrl && (
+      {showTrailer && trailerUrl && (
         <div className="trailer">
           <iframe
-            src={meta.embedTrailerUrl}
+            src={trailerUrl}
             title={`${displayTitle(movie.title)} trailer`}
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
             allowFullScreen

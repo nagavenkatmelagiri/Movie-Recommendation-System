@@ -33,6 +33,15 @@
   text-align: center;
 }
 
+.site-credits-tmdb {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s2) var(--s3);
+  margin-top: var(--s3);
+}
+
 /* Navigation */
 .wordmark {
   font-size: 1.75rem;

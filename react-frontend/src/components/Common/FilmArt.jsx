@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { displayTitle, splitGenres } from "../../services/displayHelpers";
-import { getVerifiedPosterUrl } from "../../services/tmdbService";
+import { getVerifiedPosterUrl } from "../../services/filmMedia";
 
 // Colours for each genre; films of one genre share them out by ID. See styles/films.css.
 const TONES = {
@@ -33,8 +33,8 @@ function titleSize(title) {
 }
 
 /** Address of the poster, or null if there is none or it cannot be loaded. */
-export function usePoster(movie, metaPosterUrl = null) {
-  const url = movie.posterUrl || metaPosterUrl || getVerifiedPosterUrl(movie.title, movie.releaseYear);
+export function usePoster(movie) {
+  const url = movie.posterUrl || getVerifiedPosterUrl(movie.title, movie.releaseYear);
   const [failedUrl, setFailedUrl] = useState(null);
   useEffect(() => setFailedUrl(null), [url]);
   return { url: url && url !== failedUrl ? url : null, onError: () => setFailedUrl(url) };

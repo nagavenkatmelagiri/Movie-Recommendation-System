@@ -1,4 +1,7 @@
+import hashlib
+import io
 import tempfile
+import zipfile
 from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
@@ -93,3 +96,30 @@ class ImportMovieLensTests(TestCase):
             with self.assertRaises(RuntimeError):
                 self.run_import()
         self.assertEqual(Movie.objects.count(), 1)
+
+    def test_download_keeps_only_a_verified_archive(self):
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, 'w') as archive:
+            archive.writestr('ml-1m/movies.dat', MOVIES.encode('latin-1'))
+        module = 'apps.movies.management.commands.import_movielens'
+
+        def run(data):
+            with patch(f'{module}.urllib.request.urlopen', return_value=io.BytesIO(data)) as urlopen:
+                call_command('import_movielens', '--download', '--if-empty', stdout=StringIO())
+            return urlopen.call_count
+
+        with self.assertRaisesMessage(CommandError, 'not the expected'):
+            run(buffer.getvalue())
+        self.assertEqual(Movie.objects.count(), 0)
+        with patch(f'{module}.DOWNLOAD_SHA256', hashlib.sha256(buffer.getvalue()).hexdigest()):
+            self.assertEqual(run(buffer.getvalue()), 1)
+            self.assertEqual(Movie.objects.count(), 3)
+            # Later starts download nothing and do not bring back a movie that an admin deleted
+            Movie.objects.first().delete()
+            self.assertEqual(run(buffer.getvalue()), 0)
+        self.assertEqual(Movie.objects.count(), 2)
+
+    def test_failed_download_is_a_clear_error(self):
+        with patch('urllib.request.urlopen', side_effect=OSError('no network')):
+            with self.assertRaisesMessage(CommandError, 'could not be downloaded'):
+                call_command('import_movielens', '--download')

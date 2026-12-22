@@ -228,6 +228,52 @@ body {
   background: rgba(244, 63, 94, 0.1);
 }
 
+.navbar-menu-btn {
+  display: none;
+}
+
+@media (max-width: 1080px) {
+  .navbar-container {
+    flex-wrap: wrap;
+  }
+
+  .navbar-menu-btn {
+    display: block;
+    width: 44px;
+    height: 44px;
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--text-main);
+    border: 1px solid var(--border-glass);
+    border-radius: 10px;
+    font-size: 1.2rem;
+    cursor: pointer;
+  }
+
+  .navbar-links,
+  .navbar-actions {
+    display: none;
+    flex-basis: 100%;
+  }
+
+  .navbar-links.open,
+  .navbar-actions.open {
+    display: flex;
+  }
+
+  .navbar-links.open {
+    flex-direction: column;
+  }
+
+  .navbar-actions.open {
+    justify-content: space-between;
+  }
+
+  .navbar-links .nav-item,
+  .navbar-actions .logout-glass-btn {
+    min-height: 44px;
+  }
+}
+
 /* ================= AUTH / LOGIN PAGE ================= */
 .auth-cinematic-page {
   min-height: 100vh;
@@ -763,6 +809,7 @@ body {
 
 .ai-prompt-box {
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
 }
 
@@ -1851,6 +1898,31 @@ body {
 .ig-pill-action-btn.active {
   background: #0095f6;
   border-color: #0095f6;
+}
+
+@media (max-width: 600px) {
+  .ig-chat-header,
+  .ig-header-actions {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .ig-header-meta h4 {
+    overflow-wrap: anywhere;
+  }
+
+  /* No room beside the messages, so the details cover them */
+  .ig-chat-body-split .ig-details-sidebar {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    width: 100%;
+    border-left: none;
+  }
+
+  .ig-chat-container .ig-dm-input-field {
+    min-width: 0;
+  }
 }
 
 /* Split Feed + Drawer Layout */
@@ -3531,4 +3603,29 @@ body {
   justify-content: flex-end;
   gap: 10px;
   margin-top: 10px;
+}
+
+/* ================= SMALL SCREENS ================= */
+@media (max-width: 600px) {
+  .modal-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* Leave room for the close button */
+  .banner-top-tags {
+    padding-right: 44px;
+  }
+
+  .modal-poster-col {
+    justify-self: center;
+  }
+
+  .modal-content .action-row,
+  .explorer-controls {
+    flex-wrap: wrap;
+  }
+
+  .explorer-controls > * {
+    max-width: 100%;
+  }
 }

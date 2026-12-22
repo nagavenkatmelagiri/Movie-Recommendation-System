@@ -1,9 +1,25 @@
-import React from "react";
-import { NavLink, useNavigate } from "react-router-dom";
+import React, { useEffect, useRef, useState } from "react";
+import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { getStoredUser } from "../../services/authStorage";
 
 export default function NavBar({ token, onLogout, email, role }) {
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+  // Only narrow screens show the menu button; wide screens always show the links
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuButtonRef = useRef(null);
+
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [pathname]);
+
+  const closeOnEscape = (e) => {
+    if (e.key === "Escape" && menuOpen) {
+      setMenuOpen(false);
+      menuButtonRef.current?.focus();
+    }
+  };
+
   if (!token) return null;
 
   const storedUser = getStoredUser();
@@ -12,7 +28,7 @@ export default function NavBar({ token, onLogout, email, role }) {
   const isAdmin = currentRole === "ADMIN";
 
   return (
-    <header className="cinematic-navbar">
+    <header className="cinematic-navbar" onKeyDown={closeOnEscape}>
       <div className="navbar-container">
         {/* Brand Logo */}
         <div className="navbar-brand" onClick={() => navigate("/dashboard")}>
@@ -22,8 +38,25 @@ export default function NavBar({ token, onLogout, email, role }) {
           </span>
         </div>
 
+        <button
+          type="button"
+          ref={menuButtonRef}
+          className="navbar-menu-btn"
+          aria-label="Menu"
+          aria-expanded={menuOpen}
+          aria-controls="main-navigation"
+          onClick={() => setMenuOpen((open) => !open)}
+        >
+          {menuOpen ? "✕" : "☰"}
+        </button>
+
         {/* Links */}
-        <nav className="navbar-links">
+        <nav
+          id="main-navigation"
+          aria-label="Main"
+          className={`navbar-links ${menuOpen ? "open" : ""}`}
+          onClick={(e) => e.target.closest("a") && setMenuOpen(false)}
+        >
           <NavLink to="/dashboard" className={({ isActive }) => (isActive ? "nav-item active" : "nav-item")}>
             <span className="nav-icon">📊</span> Dashboard
           </NavLink>
@@ -44,7 +77,7 @@ export default function NavBar({ token, onLogout, email, role }) {
         </nav>
 
         {/* User Actions */}
-        <div className="navbar-actions">
+        <div className={`navbar-actions ${menuOpen ? "open" : ""}`}>
           {email && (
             <div className="user-badge-pill">
               <span className="avatar-dot"></span>

@@ -27,11 +27,6 @@ export async function upsertWatchlist({ movieId, status, notes, userRating }) {
   return res.data;
 }
 
-export async function updateWatchlist(payload) {
-  const res = await api.put("/watchlist", payload);
-  return res.data;
-}
-
 /** The user's own saved entry for one movie, or null when it is not in their watchlist. */
 export async function getWatchlistEntry(userId, movieId) {
   const list = await getWatchlist(userId);

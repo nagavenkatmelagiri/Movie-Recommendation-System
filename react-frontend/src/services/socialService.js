@@ -15,18 +15,8 @@ export async function unfollowUser(followerId, followingId) {
   return res.data;
 }
 
-export async function getFollowingIds(userId) {
-  const res = await api.get(`/follow/${userId}`);
-  return Array.isArray(res.data) ? res.data : [];
-}
-
 export async function getFollowingUsers(userId) {
   const res = await api.get(`/follow/friends/${userId}`);
-  return Array.isArray(res.data) ? res.data : [];
-}
-
-export async function getFollowers(userId) {
-  const res = await api.get(`/follow/followers/${userId}`);
   return Array.isArray(res.data) ? res.data : [];
 }
 

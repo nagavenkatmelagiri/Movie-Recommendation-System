@@ -1,26 +1,44 @@
+import logging
+import os
 import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pandas as pd
-from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.metrics.pairwise import cosine_similarity
+from scipy import sparse
+from sklearn.feature_extraction.text import CountVectorizer, TfidfVectorizer
+
+logger = logging.getLogger("ml_service.model")
+
+NEIGHBOURS = 10
 
 
 class ModelUnavailableError(RuntimeError):
     """Raised when required ML dataset artifacts cannot be loaded."""
 
 
+class ModelLoadingError(RuntimeError):
+    """Raised while another thread is still loading the model. Worth retrying shortly."""
+
+
 @dataclass
 class RecommenderArtifacts:
-    ratings: pd.DataFrame
+    # Every matrix below uses the row order of `movies` for its movie axis.
     movies: pd.DataFrame
+    movie_ids: np.ndarray
     movie_average_ratings: pd.Series
-    movie_rating_counts: pd.Series
-    user_movie_filled: pd.DataFrame
-    user_similarity_df: pd.DataFrame
-    genre_similarity: Any
+    popularity: np.ndarray
+    user_ids: np.ndarray
+    user_ratings: sparse.csr_matrix
+    user_norms: np.ndarray
+    genre_matrix: sparse.csr_matrix
+    text_vectorizer: CountVectorizer
+    text_counts: sparse.csc_matrix
+    text_document_frequency: np.ndarray
+    text_idf: np.ndarray
+    text_squared_norms: np.ndarray
 
 
 _MODEL_LOCK = threading.Lock()
@@ -28,6 +46,9 @@ _MODEL_STATE: RecommenderArtifacts | None = None
 
 
 def _default_dataset_dir() -> Path:
+    configured = os.environ.get("ML_DATASET_DIR", "").strip()
+    if configured:
+        return Path(configured)
     base_dir = Path(__file__).resolve().parents[1]
     return base_dir / "dataset" / "ml-1m"
 
@@ -40,14 +61,14 @@ def _load_artifacts(dataset_dir: Path | None = None) -> RecommenderArtifacts:
     if not ratings_path.is_file() or not movies_path.is_file():
         raise ModelUnavailableError("Required recommendation dataset artifacts are unavailable.")
 
-    ratings = pd.read_csv(
-        ratings_path,
-        sep="::",
-        engine="python",
-        names=["userId", "movieId", "rating", "timestamp"],
-        encoding="latin1",
-    )
+    try:
+        return _build_artifacts(ratings_path, movies_path)
+    except Exception as exc:
+        logger.exception("The recommendation dataset could not be processed.")
+        raise ModelUnavailableError("Recommendation dataset artifacts could not be processed.") from exc
 
+
+def _build_artifacts(ratings_path: Path, movies_path: Path) -> RecommenderArtifacts:
     movies = pd.read_csv(
         movies_path,
         sep="::",
@@ -55,64 +76,93 @@ def _load_artifacts(dataset_dir: Path | None = None) -> RecommenderArtifacts:
         names=["movieId", "title", "genres"],
         encoding="latin1",
     )
-
     movies["genres"] = movies["genres"].str.split("|")
-    movies["genres_str"] = movies["genres"].apply(lambda x: " ".join(x))
+    movies["genres_str"] = movies["genres"].str.join(" ")
     movies["releaseYear"] = (
         movies["title"]
         .str.extract(r"\((\d{4})\)\s*$", expand=False)
         .fillna("0")
         .astype(int)
     )
+    movie_ids = movies["movieId"].to_numpy()
 
-    movie_average_ratings = ratings.groupby("movieId")["rating"].mean().round(1)
-    movie_rating_counts = ratings.groupby("movieId")["rating"].count()
-
-    # User-based collaborative filtering matrix (loaded once per process)
-    user_movie_matrix = ratings.pivot_table(
-        index="userId",
-        columns="movieId",
-        values="rating",
+    # Fields are separated by "::". Splitting on ":" and taking every other column
+    # lets pandas use its fast parser, which needs far less memory.
+    ratings = pd.read_csv(
+        ratings_path,
+        sep=":",
+        header=None,
+        usecols=[0, 2, 4],
+        dtype={0: np.int32, 2: np.int32, 4: np.float64},
     )
-    user_movie_filled = user_movie_matrix.fillna(0)
-    user_similarity = cosine_similarity(user_movie_filled)
-    user_similarity_df = pd.DataFrame(
-        user_similarity,
-        index=user_movie_matrix.index,
-        columns=user_movie_matrix.index,
+    ratings.columns = ["userId", "movieId", "rating"]
+
+    by_movie = ratings.groupby("movieId")["rating"]
+    movie_average_ratings = by_movie.mean().round(1)
+    rating_counts = movies["movieId"].map(by_movie.count()).fillna(0).to_numpy(dtype=float)
+
+    # One row per MovieLens user, one column per movie; only real ratings are stored.
+    columns = pd.Index(movie_ids).get_indexer(ratings["movieId"])
+    known = columns >= 0
+    user_ids, rows = np.unique(ratings["userId"].to_numpy()[known], return_inverse=True)
+    user_ratings = sparse.csr_matrix(
+        (ratings["rating"].to_numpy()[known], (rows, columns[known])),
+        shape=(len(user_ids), len(movie_ids)),
     )
 
-    # Content similarity
-    tfidf = TfidfVectorizer()
-    genre_matrix = tfidf.fit_transform(movies["genres_str"])
-    genre_similarity = cosine_similarity(genre_matrix)
+    # Rows are L2-normalised, so a dot product is a cosine similarity.
+    genre_matrix = TfidfVectorizer().fit_transform(movies["genres_str"])
+
+    # Word counts for mood search. The prompt counts as one more document, as it always has,
+    # so the number of documents is len(movies) + 1. See _prompt_similarities.
+    text_vectorizer = CountVectorizer()
+    text_counts = text_vectorizer.fit_transform(movies["title"] + " " + movies["genres_str"]).tocsc()
+    document_frequency = np.diff(text_counts.indptr)
+    idf = _smooth_idf(document_frequency, len(movies) + 1)
 
     return RecommenderArtifacts(
-        ratings=ratings,
         movies=movies,
+        movie_ids=movie_ids,
         movie_average_ratings=movie_average_ratings,
-        movie_rating_counts=movie_rating_counts,
-        user_movie_filled=user_movie_filled,
-        user_similarity_df=user_similarity_df,
-        genre_similarity=genre_similarity,
+        popularity=rating_counts / (rating_counts.max() or 1),
+        user_ids=user_ids,
+        user_ratings=user_ratings,
+        user_norms=np.sqrt(user_ratings.multiply(user_ratings).sum(axis=1)).A1,
+        genre_matrix=genre_matrix,
+        text_vectorizer=text_vectorizer,
+        text_counts=text_counts,
+        text_document_frequency=document_frequency,
+        text_idf=idf,
+        text_squared_norms=text_counts.multiply(text_counts) @ (idf**2),
     )
 
 
 def get_model_state(dataset_dir: Path | None = None) -> RecommenderArtifacts:
-    """Return the singleton RecommenderArtifacts, loading it lazily on first use."""
+    """
+    Return the singleton RecommenderArtifacts, loading it on first use.
+    Raises ModelLoadingError instead of waiting when another thread is loading it.
+    """
     global _MODEL_STATE
     if _MODEL_STATE is not None:
         return _MODEL_STATE
 
-    with _MODEL_LOCK:
+    if not _MODEL_LOCK.acquire(blocking=False):
+        raise ModelLoadingError("The recommendation model is still loading.")
+    try:
         if _MODEL_STATE is None:
             _MODEL_STATE = _load_artifacts(dataset_dir=dataset_dir)
         return _MODEL_STATE
+    finally:
+        _MODEL_LOCK.release()
 
 
 def is_model_ready() -> bool:
     """Return True only when the recommendation model artifacts are loaded in memory."""
     return _MODEL_STATE is not None
+
+
+def is_model_loading() -> bool:
+    return _MODEL_STATE is None and _MODEL_LOCK.locked()
 
 
 def reset_model_state() -> None:
@@ -129,91 +179,64 @@ def set_model_state(state: RecommenderArtifacts | None) -> None:
         _MODEL_STATE = state
 
 
-def _merge_hybrid_scores(
-    cf: pd.DataFrame,
-    content: pd.DataFrame,
-    excluded_movie_ids: set[int] | pd.Series,
-    movies: pd.DataFrame,
-    movie_average_ratings: pd.Series,
+def _user_similarities(state: RecommenderArtifacts, profile: np.ndarray) -> np.ndarray:
+    """Cosine similarity between one rating profile and every MovieLens user."""
+    norms = state.user_norms * np.linalg.norm(profile)
+    dots = state.user_ratings @ profile
+    # Rounding makes equal similarities compare equal, so ties go to the lowest user ID.
+    return np.round(np.divide(dots, norms, out=np.zeros_like(dots), where=norms > 0), 12)
+
+
+def _collaborative_scores(state: RecommenderArtifacts, similarities: np.ndarray) -> np.ndarray:
+    """Similarity-weighted sum of the ratings given by the most similar users."""
+    nearest = np.argsort(-similarities, kind="stable")[:NEIGHBOURS]
+    nearest = nearest[similarities[nearest] > 0]
+    return state.user_ratings[nearest].T @ similarities[nearest]
+
+
+def _content_scores(state: RecommenderArtifacts, liked: np.ndarray) -> np.ndarray:
+    """Sum of each movie's genre similarity to every liked movie."""
+    liked_genres = state.genre_matrix[liked].sum(axis=0).A1
+    return state.genre_matrix @ liked_genres
+
+
+def _rank_hybrid(
+    state: RecommenderArtifacts,
+    cf: np.ndarray,
+    content: np.ndarray,
+    excluded: np.ndarray,
     top_n: int,
 ) -> list[dict[str, Any]]:
-    hybrid = pd.merge(cf, content, on="movieId", how="outer").fillna(0)
-    if hybrid.empty:
-        return []
+    final = 0.7 * cf / (cf.max(initial=0) or 1) + 0.3 * content / (content.max(initial=0) or 1)
+    final = np.round(final, 12)
+    final[excluded] = 0
 
-    cf_max = hybrid["cf_score"].max()
-    content_max = hybrid["content_score"].max()
+    ranked = np.lexsort((state.movie_ids, -final))[:top_n]
+    return _movie_records(state, ranked[final[ranked] > 0])
 
-    hybrid["cf_score"] = 0 if pd.isna(cf_max) or cf_max == 0 else hybrid["cf_score"] / cf_max
-    hybrid["content_score"] = 0 if pd.isna(content_max) or content_max == 0 else hybrid["content_score"] / content_max
-    hybrid["final_score"] = 0.7 * hybrid["cf_score"] + 0.3 * hybrid["content_score"]
 
-    hybrid = hybrid[~hybrid["movieId"].isin(excluded_movie_ids)]
-    hybrid = hybrid[hybrid["final_score"] > 0]
-    if hybrid.empty:
-        return []
-
-    hybrid = hybrid.sort_values(["final_score", "movieId"], ascending=[False, True])
-
-    result = pd.merge(
-        hybrid.head(top_n),
-        movies[["movieId", "title", "genres", "releaseYear"]],
-        on="movieId",
-    )
-    result["averageRating"] = result["movieId"].map(movie_average_ratings).fillna(0.0).round(1)
-    return result[["movieId", "title", "genres", "releaseYear", "averageRating"]].to_dict(orient="records")
+def _movie_records(state: RecommenderArtifacts, positions: Any) -> list[dict[str, Any]]:
+    result = state.movies.iloc[positions][["movieId", "title", "genres", "releaseYear"]].copy()
+    result["averageRating"] = result["movieId"].map(state.movie_average_ratings).fillna(0.0).round(1)
+    return result.to_dict(orient="records")
 
 
 def hybrid_recommend(user_id: int, top_n: int = 10) -> list[dict[str, Any]]:
     """Legacy MovieLens-1M dataset user recommendation by ML-1M userId."""
     state = get_model_state()
-    ratings = state.ratings
-    movies = state.movies
-    user_similarity_df = state.user_similarity_df
-    genre_similarity = state.genre_similarity
-    movie_average_ratings = state.movie_average_ratings
-
-    if user_id not in user_similarity_df.index:
+    row = int(np.searchsorted(state.user_ids, user_id))
+    if row == len(state.user_ids) or state.user_ids[row] != user_id:
         return []
 
-    # Collaborative
-    similar_users = user_similarity_df[user_id].sort_values(ascending=False)[1:11]
-    similar_user_ids = similar_users.index
-    movies_rated = ratings[ratings["userId"].isin(similar_user_ids)]
+    profile = state.user_ratings[row].toarray().ravel()
+    similarities = _user_similarities(state, profile)
+    similarities[row] = 0  # a user is not their own neighbour
 
-    movie_scores: dict[int, float] = {}
-    for _, row in movies_rated.iterrows():
-        movie_id = int(row["movieId"])
-        rating = float(row["rating"])
-        sim_user = row["userId"]
-        similarity = float(user_similarity_df.loc[user_id, sim_user])
-        movie_scores[movie_id] = movie_scores.get(movie_id, 0.0) + similarity * rating
-
-    cf = pd.DataFrame(movie_scores.items(), columns=["movieId", "cf_score"])
-
-    # Content
-    user_movies = ratings[ratings["userId"] == user_id]
-    liked_ids = user_movies[user_movies["rating"] >= 4]["movieId"].values
-
-    content_scores: dict[int, float] = {}
-    for movie_id in liked_ids:
-        movie_rows = movies[movies["movieId"] == movie_id]
-        if movie_rows.empty:
-            continue
-        idx = movie_rows.index[0]
-        for i, score in enumerate(genre_similarity[idx]):
-            target_movie_id = int(movies.iloc[i]["movieId"])
-            content_scores[target_movie_id] = content_scores.get(target_movie_id, 0.0) + float(score)
-
-    content = pd.DataFrame(content_scores.items(), columns=["movieId", "content_score"])
-    rated = ratings[ratings["userId"] == user_id]["movieId"]
-
-    return _merge_hybrid_scores(
-        cf=cf,
-        content=content,
-        excluded_movie_ids=rated,
-        movies=movies,
-        movie_average_ratings=movie_average_ratings,
+    return _rank_hybrid(
+        state,
+        cf=_collaborative_scores(state, similarities),
+        content=_content_scores(state, np.flatnonzero(profile >= 4)),
+        excluded=np.flatnonzero(profile),
         top_n=top_n,
     )
 
@@ -227,71 +250,21 @@ def recommend_for_profile(user_ratings: list[dict[str, Any]], top_n: int = 10) -
         return []
 
     state = get_model_state()
-    ratings = state.ratings
-    movies = state.movies
-    user_movie_filled = state.user_movie_filled
-    genre_similarity = state.genre_similarity
-    movie_average_ratings = state.movie_average_ratings
 
-    # Normalize & deduplicate supplied ratings
-    profile_map: dict[int, float] = {}
-    for item in user_ratings:
-        mid = int(item["movieId"])
-        score = float(item["rating"])
-        profile_map[mid] = score
+    # The last rating wins if a movie is supplied twice; unknown movies are ignored
+    supplied = {int(item["movieId"]): float(item["rating"]) for item in user_ratings}
+    positions = pd.Index(state.movie_ids).get_indexer(list(supplied))
+    known = positions >= 0
+    rated = positions[known]
+    profile = np.zeros(len(state.movie_ids))
+    profile[rated] = np.array(list(supplied.values()))[known]
 
-    if not profile_map:
-        return []
-
-    excluded_ids = set(profile_map.keys())
-
-    # 1. Collaborative filtering against ML-1M user_movie_filled
-    movie_scores: dict[int, float] = {}
-    known_cols = [mid for mid in profile_map if mid in user_movie_filled.columns]
-    if known_cols:
-        profile_vec = pd.Series(0.0, index=user_movie_filled.columns)
-        for mid in known_cols:
-            profile_vec[mid] = profile_map[mid]
-
-        sims = cosine_similarity([profile_vec.values], user_movie_filled.values).flatten()
-        sim_series = pd.Series(sims, index=user_movie_filled.index)
-        top_similar = sim_series[sim_series > 0].sort_values(ascending=False).head(10)
-
-        if not top_similar.empty:
-            movies_rated = ratings[ratings["userId"].isin(top_similar.index)]
-            for _, row in movies_rated.iterrows():
-                mid = int(row["movieId"])
-                if mid in excluded_ids:
-                    continue
-                sim_val = float(top_similar.loc[row["userId"]])
-                movie_scores[mid] = movie_scores.get(mid, 0.0) + sim_val * float(row["rating"])
-
-    cf = pd.DataFrame(movie_scores.items(), columns=["movieId", "cf_score"])
-
-    # 2. Content similarity from liked movies (rating >= 4)
-    content_scores: dict[int, float] = {}
-    liked_ids = [mid for mid, score in profile_map.items() if score >= 4.0]
-    for mid in liked_ids:
-        movie_rows = movies[movies["movieId"] == mid]
-        if movie_rows.empty:
-            continue
-        idx = movie_rows.index[0]
-        for i, score in enumerate(genre_similarity[idx]):
-            target_mid = int(movies.iloc[i]["movieId"])
-            if target_mid in excluded_ids:
-                continue
-            content_scores[target_mid] = content_scores.get(target_mid, 0.0) + float(score)
-
-    content = pd.DataFrame(content_scores.items(), columns=["movieId", "content_score"])
-
-    return _merge_hybrid_scores(
-        cf=cf,
-        content=content,
-        excluded_movie_ids=excluded_ids,
-        movies=movies,
-        movie_average_ratings=movie_average_ratings,
-        top_n=top_n,
-    )
+    cf = _collaborative_scores(state, _user_similarities(state, profile))
+    content = _content_scores(state, np.flatnonzero(profile >= 4))
+    # Rated movies are left out before the scores are scaled to their maximum
+    cf[rated] = 0
+    content[rated] = 0
+    return _rank_hybrid(state, cf=cf, content=content, excluded=rated, top_n=top_n)
 
 
 def search_movies(query: str, limit: int = 30) -> list[dict[str, Any]]:
@@ -301,14 +274,41 @@ def search_movies(query: str, limit: int = 30) -> list[dict[str, Any]]:
 
     state = get_model_state()
     movies = state.movies
-    movie_average_ratings = state.movie_average_ratings
 
     title_match = movies["title"].str.lower().str.contains(normalized_query, na=False, regex=False)
     genre_match = movies["genres_str"].str.lower().str.contains(normalized_query, na=False, regex=False)
 
-    results = movies[title_match | genre_match][["movieId", "title", "genres", "releaseYear"]].head(limit).copy()
-    results["averageRating"] = results["movieId"].map(movie_average_ratings).fillna(0.0).round(1)
-    return results.to_dict(orient="records")
+    return _movie_records(state, np.flatnonzero(title_match | genre_match)[:limit])
+
+
+def _smooth_idf(document_frequency: Any, documents: int) -> Any:
+    """scikit-learn's default smoothed inverse document frequency."""
+    return np.log((1 + documents) / (1 + document_frequency)) + 1
+
+
+def _prompt_similarities(state: RecommenderArtifacts, query: str) -> np.ndarray:
+    """
+    TF-IDF cosine similarity between the prompt and every movie. The result equals fitting
+    TfidfVectorizer on [prompt] + movies, but only the words in the prompt need updating.
+    """
+    words, counts = np.unique(state.text_vectorizer.build_analyzer()(query), return_counts=True)
+    documents = len(state.movies) + 1
+    dots = np.zeros(len(state.movies))
+    squared_norms = state.text_squared_norms.copy()
+    query_squared_norm = 0.0
+
+    for word, count in zip(words, counts):
+        column = state.text_vectorizer.vocabulary_.get(word)
+        frequency = 0 if column is None else state.text_document_frequency[column]
+        idf = _smooth_idf(frequency + 1, documents)
+        query_squared_norm += (count * idf) ** 2
+        if column is not None:
+            word_counts = state.text_counts[:, [column]].toarray().ravel()
+            dots += count * word_counts * idf**2
+            squared_norms += word_counts**2 * (idf**2 - state.text_idf[column] ** 2)
+
+    norms = np.sqrt(squared_norms * query_squared_norm)
+    return np.divide(dots, norms, out=np.zeros_like(dots), where=dots > 0)
 
 
 def recommend_by_prompt(prompt: str, top_n: int = 8) -> list[dict[str, Any]]:
@@ -322,41 +322,18 @@ def recommend_by_prompt(prompt: str, top_n: int = 8) -> list[dict[str, Any]]:
         return []
 
     state = get_model_state()
-    movies = state.movies
-    movie_rating_counts = state.movie_rating_counts
-    movie_average_ratings = state.movie_average_ratings
-
-    corpus = [query] + (movies["title"] + " " + movies["genres_str"]).tolist()
-    vectorizer = TfidfVectorizer()
-    tfidf_matrix = vectorizer.fit_transform(corpus)
-
-    similarities = cosine_similarity(tfidf_matrix[0:1], tfidf_matrix[1:]).flatten()
-
-    df = movies.copy()
-    df["raw_sim"] = similarities
-    df["rating_count"] = df["movieId"].map(movie_rating_counts).fillna(0)
-
-    max_count = df["rating_count"].max() or 1
-    df["pop_norm"] = df["rating_count"] / max_count
-    df["final_rank_score"] = df["raw_sim"] * 0.75 + df["pop_norm"] * 0.25
-
-    scored_df = df.sort_values(by=["final_rank_score", "movieId"], ascending=[False, True]).head(top_n).copy()
-
-    # Honest matchScore directly from TF-IDF cosine similarity (0..100, 0 when no match)
-    scored_df["matchScore"] = scored_df["raw_sim"].apply(
-        lambda s: max(0, min(100, int(round(float(s) * 100))))
-    )
+    similarities = _prompt_similarities(state, query)
+    rank_scores = np.round(similarities * 0.75 + state.popularity * 0.25, 12)
+    ranked = np.lexsort((state.movie_ids, -rank_scores))[:top_n]
 
     short_prompt = query[:30] + ("..." if len(query) > 30 else "")
-    scored_df["rationale"] = scored_df["raw_sim"].apply(
-        lambda s: (
+    results = _movie_records(state, ranked)
+    for item, similarity in zip(results, similarities[ranked]):
+        # Honest matchScore directly from TF-IDF cosine similarity (0..100, 0 when no match)
+        item["matchScore"] = max(0, min(100, int(round(float(similarity) * 100))))
+        item["rationale"] = (
             f'Matches prompt keywords (TF-IDF): "{short_prompt}"'
-            if float(s) > 0.0
+            if similarity > 0
             else f'Popularity-ranked fallback (no keyword match for "{short_prompt}")'
         )
-    )
-    scored_df["averageRating"] = scored_df["movieId"].map(movie_average_ratings).fillna(0.0).round(1)
-
-    return scored_df[["movieId", "title", "genres", "releaseYear", "averageRating", "matchScore", "rationale"]].to_dict(
-        orient="records"
-    )
+    return results

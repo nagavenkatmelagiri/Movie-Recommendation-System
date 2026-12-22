@@ -132,6 +132,22 @@ test("S-13: the admin user view shows message counts, never messages", async () 
   assert.doesNotMatch(source, /recentMessages|sharedMovieTitle|senderId/);
 });
 
+test("C2: a recommendation service that is warming up or down does not look like an empty account", async () => {
+  const { NoPicksNotice } = await vite.ssrLoadModule("/src/pages/DashboardView/DashboardView.jsx");
+  const show = (props) => renderToStaticMarkup(React.createElement(NoPicksNotice, props));
+
+  const warming = show({ error: "Recommendations are warming up. Please try again in a few seconds." });
+  assert.match(warming, /warming up/);
+  assert.match(warming, /Try again/);
+  assert.doesNotMatch(warming, /No personalized picks yet/);
+  assert.match(show({ error: "" }), /No personalized picks yet/);
+  assert.doesNotMatch(show({ loading: true }), /No personalized picks yet/);
+
+  const { HealthCards } = await vite.ssrLoadModule("/src/pages/AdminView/SystemHealth.jsx");
+  const health = { mlService: { status: "model_loading" } };
+  assert.match(renderToStaticMarkup(React.createElement(HealthCards, { health })), /WARMING UP/);
+});
+
 test("A4: no invented ratings, presence or synopsis remain in the views", async () => {
   const { readFileSync } = await import("node:fs");
   const read = (file) => readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8");

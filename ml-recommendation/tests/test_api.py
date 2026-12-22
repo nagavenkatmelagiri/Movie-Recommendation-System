@@ -1,4 +1,6 @@
 import tempfile
+import threading
+import time
 from pathlib import Path
 from unittest.mock import patch
 
@@ -231,3 +233,48 @@ def test_ai_recommend_zero_similarity_and_missing_ratings_integrity(client, samp
     assert pos_1[0]["movieId"] == 4
     assert pos_1[0]["matchScore"] > 0
     assert pos_1[0]["matchScore"] == pos_2[0]["matchScore"]
+
+
+def test_model_loads_in_background_at_startup(sample_model_state, monkeypatch):
+    recommender.reset_model_state()
+    release = threading.Event()
+
+    def slow_load(dataset_dir=None):
+        assert release.wait(10)
+        return sample_model_state
+
+    monkeypatch.delenv("ML_LOAD_ON_STARTUP", raising=False)
+    monkeypatch.setattr(recommender, "_load_artifacts", slow_load)
+    with TestClient(app) as started:
+        # While loading: alive, honestly not ready, and requests answer at once instead of waiting
+        assert started.get("/health").status_code == 200
+        ready = started.get("/ready")
+        assert ready.status_code == 503
+        assert ready.json() == {"status": "loading", "model_loaded": False}
+        for resp in (
+            started.post("/recommend/profile", json={"ratings": [{"movieId": 1, "rating": 5}]}, headers=_auth_headers()),
+            started.post("/ai-recommend", json={"prompt": "toy"}, headers=_auth_headers()),
+            started.get("/search?q=toy", headers=_auth_headers()),
+            started.get("/recommend/1", headers=_auth_headers()),
+        ):
+            assert resp.status_code == 503
+            assert resp.headers["X-ML-Model-State"] == "loading"
+
+        release.set()
+        deadline = time.monotonic() + 10
+        while started.get("/ready").status_code != 200 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert started.get("/ready").json() == {"status": "ready", "model_loaded": True}
+
+
+@pytest.mark.parametrize("ratings", [None, "not a ratings file"])
+def test_missing_or_damaged_dataset_is_reported_as_unavailable(client, tmp_path, monkeypatch, ratings):
+    (tmp_path / "movies.dat").write_text("1::Toy Story (1995)::Comedy\n", encoding="latin1")
+    if ratings:
+        (tmp_path / "ratings.dat").write_text(ratings, encoding="latin1")
+    monkeypatch.setenv("ML_DATASET_DIR", str(tmp_path))
+    resp = client.get("/search?q=toy", headers=_auth_headers())
+    assert resp.status_code == 503
+    assert "X-ML-Model-State" not in resp.headers
+    assert client.get("/ready").json() == {"status": "not_ready", "model_loaded": False}
+    assert client.get("/health").status_code == 200

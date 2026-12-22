@@ -154,6 +154,8 @@ class AdminAPITests(TestCase):
         ready.__enter__.return_value.status = 200
         self.assertEqual(ml_status(return_value=ready), 'ready')
         self.assertEqual(ml_status(side_effect=urllib.error.HTTPError('u', 503, '', {}, None)), 'model_not_loaded')
+        loading = {'X-ML-Model-State': 'loading'}
+        self.assertEqual(ml_status(side_effect=urllib.error.HTTPError('u', 503, '', loading, None)), 'model_loading')
         self.assertEqual(ml_status(side_effect=urllib.error.HTTPError('u', 404, '', {}, None)), 'unknown')
         self.assertEqual(ml_status(side_effect=urllib.error.URLError('refused')), 'unreachable')
         self.assertEqual(ml_status(side_effect=TimeoutError()), 'unreachable')

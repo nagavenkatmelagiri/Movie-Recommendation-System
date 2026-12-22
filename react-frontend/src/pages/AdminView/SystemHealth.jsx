@@ -11,7 +11,8 @@ const DATABASE_STATES = {
 
 const ML_STATES = {
   ready: { label: "READY", detail: "Running with its model loaded.", online: true },
-  model_not_loaded: { label: "RUNNING, MODEL NOT LOADED", detail: "The model loads on the first request." },
+  model_loading: { label: "WARMING UP", detail: "The service is loading its model." },
+  model_not_loaded: { label: "RUNNING, MODEL NOT LOADED", detail: "If this lasts, check the service's dataset and log." },
   unreachable: { label: "UNREACHABLE", detail: "The service did not answer." },
   not_configured: { label: "NOT CONFIGURED", detail: "Its address or key is not set in Django." },
 };

@@ -9,6 +9,7 @@ from apps.movies.ml_client import (
     MLServiceConfigError,
     MLServiceTimeoutError,
     MLServiceUnavailableError,
+    MLServiceWarmingUpError,
     ai_recommend,
     enrich_ml_recommendations,
     get_profile_recommendations,
@@ -27,6 +28,12 @@ def _map_ml_error_response(exc: Exception) -> Response:
         return Response(
             {'detail': 'ML recommendation service timed out.'},
             status=status.HTTP_504_GATEWAY_TIMEOUT,
+        )
+    if isinstance(exc, MLServiceWarmingUpError):
+        return Response(
+            {'detail': 'Recommendations are warming up. Please try again in a few seconds.'},
+            status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            headers={'Retry-After': '5'},
         )
     if isinstance(exc, MLServiceUnavailableError):
         return Response(

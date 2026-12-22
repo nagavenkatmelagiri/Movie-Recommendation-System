@@ -29,6 +29,10 @@ class MLServiceUnavailableError(MLServiceError):
     """Raised when the FastAPI ML service cannot be reached or returns 5xx."""
 
 
+class MLServiceWarmingUpError(MLServiceUnavailableError):
+    """Raised when the FastAPI ML service is running but still loading its model."""
+
+
 class MLServiceTimeoutError(MLServiceError):
     """Raised when the FastAPI ML service times out."""
 
@@ -39,6 +43,10 @@ class MLServiceBadResponseError(MLServiceError):
 
 def _is_valid_positive_int(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value > 0
+
+
+def _is_model_loading(exc: urllib.error.HTTPError) -> bool:
+    return exc.code == 503 and (exc.headers or {}).get('X-ML-Model-State') == 'loading'
 
 
 def _get_config() -> tuple[str, str, float]:
@@ -63,7 +71,7 @@ def _get_config() -> tuple[str, str, float]:
 def check_ml_service_health(timeout: float = 3.0) -> str:
     """
     Ask the FastAPI service for its real state. Returns one of:
-    'ready', 'model_not_loaded', 'unreachable', 'not_configured' or 'unknown'
+    'ready', 'model_loading', 'model_not_loaded', 'unreachable', 'not_configured' or 'unknown'
     (it answered, but not in a way we recognise).
     """
     try:
@@ -76,6 +84,8 @@ def check_ml_service_health(timeout: float = 3.0) -> str:
             return 'ready' if resp.status == 200 else 'unknown'
     except urllib.error.HTTPError as exc:
         # /ready answers 503 while the service runs without a loaded model.
+        if _is_model_loading(exc):
+            return 'model_loading'
         return 'model_not_loaded' if exc.code == 503 else 'unknown'
     except OSError:
         return 'unreachable'
@@ -164,6 +174,8 @@ def _request_json(
             exc.code,
             duration_ms,
         )
+        if _is_model_loading(exc):
+            raise MLServiceWarmingUpError('Upstream ML service is still loading its model.')
         if 500 <= exc.code < 600:
             raise MLServiceUnavailableError('Upstream ML service unavailable.')
         raise MLServiceBadResponseError('Upstream ML service rejected the request.')

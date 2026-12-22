@@ -1,20 +1,23 @@
 import logging
 import os
+import threading
 import time
 from contextlib import asynccontextmanager
 from typing import Any
 
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, HTTPException, Path, Query, status
+from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, StrictFloat, StrictInt, TypeAdapter, ValidationError, field_validator
 
 from api.security import verify_ml_service_key
 from model.recommender import (
+    ModelLoadingError,
     ModelUnavailableError,
     get_model_state,
     hybrid_recommend,
+    is_model_loading,
     is_model_ready,
     recommend_by_prompt,
     recommend_for_profile,
@@ -67,14 +70,25 @@ _RECOMMENDATION_LIST_ADAPTER = TypeAdapter(list[RecommendationItem])
 _AI_RECOMMENDATION_LIST_ADAPTER = TypeAdapter(list[AiRecommendationItem])
 
 
+# Tells callers that a 503 is temporary: the model is still being loaded.
+LOADING_HEADERS = {"X-ML-Model-State": "loading", "Retry-After": "5"}
+
+
+def _load_model_in_background() -> None:
+    try:
+        get_model_state()
+        logger.info("ML model artifacts loaded on startup.")
+    except ModelLoadingError:
+        pass  # a request got there first and is loading it
+    except ModelUnavailableError:
+        logger.warning("ML model artifacts unavailable on startup.")
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    if os.environ.get("ML_LOAD_ON_STARTUP", "false").strip().lower() == "true":
-        try:
-            get_model_state()
-            logger.info("ML model artifacts loaded on startup.")
-        except ModelUnavailableError:
-            logger.warning("ML model artifacts unavailable on startup.")
+    # Loading runs in a thread so /health and /ready answer honestly in the meantime
+    if os.environ.get("ML_LOAD_ON_STARTUP", "true").strip().lower() == "true":
+        threading.Thread(target=_load_model_in_background, daemon=True).start()
     yield
 
 
@@ -93,6 +107,15 @@ app.add_middleware(
     allow_methods=["GET", "POST"],
     allow_headers=["Content-Type", "X-ML-Service-Key"],
 )
+
+
+@app.exception_handler(ModelLoadingError)
+def model_loading_response(_request: Request, _exc: ModelLoadingError):
+    return JSONResponse(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        content={"detail": "Recommendation model is still loading."},
+        headers=LOADING_HEADERS,
+    )
 
 
 def _validate_output(adapter: TypeAdapter, payload: Any, category: str) -> list[dict[str, Any]]:
@@ -122,6 +145,12 @@ def health():
 def ready():
     if is_model_ready():
         return {"status": "ready", "model_loaded": True}
+    if is_model_loading():
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content={"status": "loading", "model_loaded": False},
+            headers=LOADING_HEADERS,
+        )
     return JSONResponse(
         status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
         content={"status": "not_ready", "model_loaded": False},

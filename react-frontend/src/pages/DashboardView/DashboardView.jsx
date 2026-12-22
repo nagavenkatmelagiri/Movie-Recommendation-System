@@ -9,8 +9,36 @@ import { getRatingHistory } from "../../services/ratingService";
 import { getPersonalizedRecommendations } from "../../services/recommendationService";
 import { quickAddWatchlist } from "../../services/watchlistService";
 
+/** Shown in place of the picks. A failed request must not look like an account with no ratings. */
+export function NoPicksNotice({ error, loading, onRetry }) {
+  if (loading) {
+    return (
+      <div className="empty-state-box">
+        <p>Loading your picks...</p>
+      </div>
+    );
+  }
+  if (error) {
+    return (
+      <div className="empty-state-box" role="alert">
+        <p>{error}</p>
+        <button className="secondary-glass-btn" onClick={onRetry}>
+          Try again
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="empty-state-box">
+      <p>No personalized picks yet. Rate a few movies or pick a mood above to discover great films!</p>
+    </div>
+  );
+}
+
 export default function DashboardView({ userId, onWatchlistAdded }) {
   const [recommendations, setRecommendations] = useState([]);
+  const [recsError, setRecsError] = useState("");
+  const [recsLoading, setRecsLoading] = useState(false);
   const [trending, setTrending] = useState([]);
   const [history, setHistory] = useState([]);
   const [selectedMovie, setSelectedMovie] = useState(null);
@@ -22,6 +50,22 @@ export default function DashboardView({ userId, onWatchlistAdded }) {
 
   const normalizedUserId = Number(userId) || 0;
 
+  const loadRecommendations = async () => {
+    setRecsLoading(true);
+    setRecsError("");
+    try {
+      const recs = await getPersonalizedRecommendations(normalizedUserId);
+      setRecommendations(recs);
+      return recs;
+    } catch (err) {
+      setRecommendations([]);
+      setRecsError(extractApiErrorMessage(err, "Your picks could not be loaded."));
+      return [];
+    } finally {
+      setRecsLoading(false);
+    }
+  };
+
   useEffect(() => {
     if (!normalizedUserId) {
       setLoading(false);
@@ -29,12 +73,11 @@ export default function DashboardView({ userId, onWatchlistAdded }) {
     }
     setLoading(true);
 
-    const p1 = getPersonalizedRecommendations(normalizedUserId).catch(() => []);
+    const p1 = loadRecommendations();
     const p2 = getTrendingMovies().catch(() => []);
     const p3 = getRatingHistory(normalizedUserId).catch(() => []);
 
     Promise.all([p1, p2, p3]).then(([recs, trend, hist]) => {
-      setRecommendations(recs);
       setTrending(trend);
       setHistory(hist);
 
@@ -179,9 +222,7 @@ export default function DashboardView({ userId, onWatchlistAdded }) {
             {recommendations.map((movie) => renderMovieCard(movie, formatMatchBadge(movie)))}
           </div>
         ) : (
-          <div className="empty-state-box">
-            <p>No personalized picks yet. Rate a few movies or pick a mood above to discover great films!</p>
-          </div>
+          <NoPicksNotice error={recsError} loading={recsLoading} onRetry={loadRecommendations} />
         )}
       </section>
 

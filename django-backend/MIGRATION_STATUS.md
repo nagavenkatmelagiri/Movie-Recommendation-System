@@ -66,6 +66,7 @@
 [DONE] A5 Data loss and server errors: Quick Add and chat "Save to Watchlist" use the non-destructive endpoint; the movie dialog loads the saved status and notes; buttons for a deleted shared movie are disabled; token refresh for a deleted user returns `401`; NUL characters in movie search return `400`
 [DONE] C1 Movie import: `python manage.py import_movielens [--path DIR] [--dry-run]` adds the MovieLens 1M movies, matched on `movielens_id`, without importing MovieLens users or ratings; the admin Add Movie form accepts an optional, unique MovieLens ID; ML settings documented in both `.env.example` files
 [DONE] S-13 Message privacy: `GET /admin/users/{userId}` returns `messagesSent` and `messagesReceived` instead of `recentMessages`; no admin endpoint returns message text, shared content or who a user talks to
+[DONE] C2 Recommendation speed and memory: the FastAPI service loads its model in the background at startup and uses sparse matrices with unchanged results; while it loads, Django returns `503` with a "warming up" message and the dashboard shows it; ML packages are pinned; `tests_ml_live.py` runs Django and the service together
 
 ## NOT YET MIGRATED
 

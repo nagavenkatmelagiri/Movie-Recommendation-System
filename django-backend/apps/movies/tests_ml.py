@@ -320,6 +320,18 @@ class DjangoMLIntegrationTests(APITestCase):
         self.assertEqual(resp.status_code, 503)
         self.assertNotIn('/internal/path', json.dumps(resp.data))
 
+        loading = urllib.error.HTTPError(
+            url=f'{TEST_ML_BASE_URL}/recommend/profile',
+            code=503,
+            msg='Service Unavailable',
+            hdrs={'X-ML-Model-State': 'loading'},
+            fp=io.BytesIO(b'{"detail":"loading"}'),
+        )
+        with patch('apps.movies.ml_client.urllib.request.urlopen', side_effect=loading):
+            resp = self.client.get(f'/ml/{self.user.user_id}')
+        self.assertEqual(resp.status_code, 503)
+        self.assertIn('warming up', resp.data['detail'])
+
         with patch('apps.movies.ml_client.urllib.request.urlopen', side_effect=urllib.error.URLError('Connection refused')):
             resp = self.client.get(f'/ml/{self.user.user_id}')
         self.assertEqual(resp.status_code, 503)

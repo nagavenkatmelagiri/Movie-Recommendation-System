@@ -10,6 +10,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.models import UserRole
+from apps.chat.models import ChatMessage
 from apps.movies.models import Movie
 from apps.social.models import Follow
 from apps.watchlist.models import Watchlist, WatchlistStatus
@@ -31,6 +32,14 @@ def _check_watchlist_read_access(request_user, target_user_id):
     if int(request_user.user_id) == int(target_user_id) or getattr(request_user, 'role', None) == UserRole.ADMIN:
         return
     if Follow.objects.filter(follower_id=request_user.user_id, following_id=int(target_user_id)).exists():
+        return
+    # Sharing a watchlist in a chat message lets that one person open it. The sender of a
+    # message is always the logged-in user, so nobody can grant access to someone else's list.
+    if ChatMessage.objects.filter(
+        sender_id=int(target_user_id),
+        receiver_id=request_user.user_id,
+        shared_list_type='WATCHLIST',
+    ).exists():
         return
     raise PermissionDenied('You do not have permission to view this user\'s watchlist.')
 

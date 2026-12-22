@@ -257,7 +257,8 @@ test("Movies, Ratings, Watchlist, Social, Chat, Admin, and ML services match Dja
     if (config.url === "/watchlist/1/1" && config.method === "delete") return makeAxiosResponse(config, 204, "");
     if (config.url === "/users") return makeAxiosResponse(config, 200, [{ userId: 2, name: "Bob" }]);
     if (config.url === "/follow/1/2") return makeAxiosResponse(config, 200, { following: true });
-    if (config.url === "/follow/is-following/1/2") return makeAxiosResponse(config, 200, { isFollowing: true });
+    if (config.url === "/follow/is-following/1/2") return makeAxiosResponse(config, 200, true);
+    if (config.url === "/follow/is-following/1/3") return makeAxiosResponse(config, 200, false);
     if (config.url === "/messages" && config.method === "post") {
       const body = JSON.parse(config.data);
       assert.equal(body.senderId, undefined);
@@ -299,6 +300,7 @@ test("Movies, Ratings, Watchlist, Social, Chat, Admin, and ML services match Dja
     assert.equal(users[0].userId, 2);
     await socialService.followUser(1, 2);
     assert.equal(await socialService.isFollowing(1, 2), true);
+    assert.equal(await socialService.isFollowing(1, 3), false);
 
     // Chat
     const msg = await chatService.sendMessage({ receiverId: 2, message: "Watch this!", sharedMovieId: 1 });

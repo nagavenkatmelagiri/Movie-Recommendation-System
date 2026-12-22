@@ -32,5 +32,5 @@ export async function getFollowers(userId) {
 
 export async function isFollowing(followerId, followingId) {
   const res = await api.get(`/follow/is-following/${followerId}/${followingId}`);
-  return Boolean(res.data?.following ?? res.data?.isFollowing);
+  return res.data === true;
 }

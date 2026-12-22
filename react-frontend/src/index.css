@@ -1723,6 +1723,17 @@ body {
   color: #8e8e8e;
 }
 
+.ig-unread-badge {
+  background: #0095f6;
+  color: #ffffff;
+  font-size: 0.7rem;
+  font-weight: 700;
+  min-width: 18px;
+  padding: 1px 6px;
+  border-radius: 10px;
+  text-align: center;
+}
+
 .ig-thread-snippet {
   font-size: 0.8rem;
   color: #a8a8a8;

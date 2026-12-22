@@ -25,7 +25,8 @@ export async function getConversation(user1, user2) {
   return Array.isArray(res.data) ? res.data : [];
 }
 
-export async function getAllUserMessages(userId) {
-  const res = await api.get(`/messages/user/${userId}`);
+/** Every message the user sent or received, or only those with an ID above `afterId`. */
+export async function getAllUserMessages(userId, afterId = 0) {
+  const res = await api.get(`/messages/user/${userId}`, afterId > 0 ? { params: { afterId } } : undefined);
   return Array.isArray(res.data) ? res.data : [];
 }

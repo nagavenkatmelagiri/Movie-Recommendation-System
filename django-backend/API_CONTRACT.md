@@ -205,7 +205,7 @@ Verified against the Spring Boot source files in `springboot-backend/movie-recom
   - **Auth Required:** Yes (`userId == request.user.user_id` or `ADMIN`; `403` otherwise).
   - **Response:** `204 No Content` if deleted, `404 Not Found` if missing.
 - **GET `/watchlist/{userId}`** & **GET `/api/watchlist/{userId}/`**
-  - **Auth Required:** Yes (owner, `ADMIN`, or a follower of `userId` for `FriendsActivity`; `403` for unrelated users; `404` if user missing).
+  - **Auth Required:** Yes (owner, `ADMIN`, or a follower of `userId` for `FriendsActivity`; `403` for unrelated users; `404` if user missing). A user who was sent a message with `sharedListType: "WATCHLIST"` by the owner can also read it.
   - **Response:** Bare JSON array of `WatchlistDto` items. **`notes` is private:** the field is present only when the requester owns the watchlist, and is left out for followers and for `ADMIN` (this applies to every endpoint that returns a watchlist entry, including `/admin/users/{userId}`).
 - **GET `/watchlist/{userId}/status/{status}`** & **GET `/api/watchlist/{userId}/status/{status}/`**
   - **Auth Required:** Same as `GET /watchlist/{userId}`. Trims/uppercases `status` (`400` if invalid).
@@ -253,7 +253,7 @@ Verified against the Spring Boot source files in `springboot-backend/movie-recom
   - **Response:** Bare JSON array ordered deterministically by `(createdAt ASC, id ASC)`.
 - **GET `/messages/user/{userId}`** & **GET `/api/messages/user/{userId}/`**
   - **Auth Required:** Yes (`userId == request.user.user_id`; `403` otherwise).
-  - **Response:** Bare JSON array ordered by `(createdAt DESC, id DESC)`.
+  - **Response:** Bare JSON array ordered by `(createdAt DESC, id DESC)`. Optional `?afterId=<messageId>` returns only messages with a higher ID (`400` if it is not a non-negative integer); the chat page polls with it.
 - **Sample cURL Commands:**
   ```bash
   # Follow & check friends

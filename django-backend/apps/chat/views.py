@@ -2,7 +2,7 @@ from django.contrib.auth import get_user_model
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from rest_framework import status
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -54,4 +54,9 @@ class ChatRecentMessagesView(APIView):
             .filter(Q(sender_id=uid) | Q(receiver_id=uid))
             .order_by('-created_at', '-id')
         )
+        after_id = request.query_params.get('afterId')
+        if after_id is not None:
+            if not after_id.isdecimal() or len(after_id) > 18:
+                raise ValidationError({'afterId': ['afterId must be a non-negative integer.']})
+            qs = qs.filter(id__gt=int(after_id))
         return Response(ChatMessageSerializer(qs, many=True).data, status=status.HTTP_200_OK)

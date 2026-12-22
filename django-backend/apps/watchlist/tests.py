@@ -153,6 +153,44 @@ class WatchlistAPITests(TestCase):
         self.assertEqual(self.client.get(f'/watchlist/{self.user2.user_id}').status_code, 200)
         self.assertEqual(self.client.delete(f'/watchlist/{self.user2.user_id}/{self.movie1.movie_id}').status_code, 403)
 
+    def test_shared_watchlist_opens_only_for_the_person_it_was_shared_with(self):
+        outsider = User.objects.create_user(email='outsider@example.com', password='StrongPass!2026', name='Out')
+        Watchlist.objects.create(user=self.user2, movie=self.movie1, notes='my private note')
+        url = f'/watchlist/{self.user2.user_id}'
+
+        def status_for(user):
+            self.client.force_authenticate(user)
+            return self.client.get(url).status_code
+
+        def share(sender, receiver, list_type):
+            self.client.force_authenticate(sender)
+            sent = self.client.post(
+                '/messages',
+                {'receiverId': receiver.user_id, 'message': 'x', 'sharedListType': list_type, 'senderId': self.user2.user_id},
+                format='json',
+            )
+            self.assertEqual(sent.status_code, 200)
+
+        # An ordinary message, another list type, and sharing one's own list back grant nothing
+        share(self.user2, self.user1, None)
+        share(self.user2, self.user1, 'TOP_PICKS')
+        share(self.user1, self.user2, 'WATCHLIST')
+        share(self.user1, outsider, 'WATCHLIST')
+        self.assertEqual(status_for(self.user1), 403)
+
+        share(self.user2, self.user1, 'WATCHLIST')
+        self.assertEqual(status_for(self.user1), 200)
+        for path in (url, f'/api{url}/', f'{url}/status/PLAN_TO_WATCH'):
+            resp = self.client.get(path)
+            self.assertEqual(len(resp.data), 1, path)
+            self.assertNotIn('private note', resp.content.decode())
+        self.assertFalse(Follow.objects.exists())
+
+        # Reading is all that was shared, and only with that one person
+        self.assertEqual(self.client.post(f'{url}/{self.movie1.movie_id}').status_code, 403)
+        self.assertEqual(self.client.delete(f'{url}/{self.movie1.movie_id}').status_code, 403)
+        self.assertEqual(status_for(outsider), 403)
+
     def test_notes_are_returned_only_to_their_owner(self):
         secret = 'surprise party film'
         Watchlist.objects.create(

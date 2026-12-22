@@ -181,3 +181,19 @@ class ChatAPITests(TestCase):
         self.assertEqual(by_id[m2.id]['sharedMovieTitle'], 'Arrival')
         self.assertIsNone(by_id[m1.id]['receiverId'])
         self.assertEqual(by_id[m1.id]['receiverName'], 'Bob')
+
+    def test_messages_after_an_id(self):
+        def send(sender, receiver):
+            return ChatMessage.objects.create(sender=sender, receiver=receiver, message='Hi').id
+
+        ids = [send(self.user1, self.user2), send(self.user3, self.user1), send(self.user2, self.user1)]
+        send(self.user2, self.user3)
+        url = f'/messages/user/{self.user1.user_id}'
+        self._auth_as('ca1@example.com')
+        self.assertEqual([m['id'] for m in self.client.get(url).data], ids[::-1])
+        self.assertEqual([m['id'] for m in self.client.get(f'{url}?afterId={ids[0]}').data], [ids[2], ids[1]])
+        self.assertEqual(self.client.get(f'{url}?afterId={ids[2]}').data, [])
+        for bad in ('-1', 'abc', '1.5', '', '9' * 30):
+            self.assertEqual(self.client.get(f'{url}?afterId={bad}').status_code, 400, bad)
+        self._auth_as('ca2@example.com')
+        self.assertEqual(self.client.get(f'{url}?afterId=1').status_code, 403)

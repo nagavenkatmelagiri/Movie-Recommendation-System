@@ -9,10 +9,16 @@ import {
   getUsersDirectory,
   unfollowUser,
 } from "../../services/socialService";
-import { getConversation, sendMessage } from "../../services/chatService";
+import { getAllUserMessages, sendMessage } from "../../services/chatService";
 import { formatQuickAddMessage } from "../../services/displayHelpers";
+import { buildContacts, getConversationWith, loadSeen, mergeMessages, saveSeen } from "../../services/inbox";
+import { startPolling } from "../../services/polling";
 import { getSharedMovie } from "../../services/sharedMovie";
 import MovieDetailModal from "../MovieDetailModal/MovieDetailModal";
+
+const POLL_INTERVAL_MS = 5000;
+// Ask again for the last few IDs too, in case a message was saved slightly out of order.
+const POLL_ID_OVERLAP = 20;
 
 export default function FriendsActivity({ userId }) {
   const normalizedUserId = Number(userId) || 0;
@@ -24,11 +30,14 @@ export default function FriendsActivity({ userId }) {
   const [allUsers, setAllUsers] = useState([]);
   const [friendsActivity, setFriendsActivity] = useState([]);
   const [friendWatchlist, setFriendWatchlist] = useState([]);
+  const [friendWatchlistError, setFriendWatchlistError] = useState("");
   const [friendWatchlistFilter, setFriendWatchlistFilter] = useState("ALL");
   const [showRightDrawer, setShowRightDrawer] = useState(false);
 
   // Chat State
-  const [messages, setMessages] = useState([]);
+  const [allMessages, setAllMessages] = useState([]);
+  const [messagesError, setMessagesError] = useState("");
+  const [seen, setSeen] = useState(() => loadSeen(normalizedUserId));
   const [messageInput, setMessageInput] = useState("");
   const [showMoviePicker, setShowMoviePicker] = useState(false);
   const [movieSearchQuery, setMovieSearchQuery] = useState("");
@@ -42,6 +51,14 @@ export default function FriendsActivity({ userId }) {
   const [toastMessage, setToastMessage] = useState("");
 
   const chatEndRef = useRef(null);
+  const latestMessageIdRef = useRef(0);
+
+  const contacts = buildContacts({ userId: normalizedUserId, messages: allMessages, friends, seen });
+  const messages = selectedFriend
+    ? getConversationWith(allMessages, normalizedUserId, selectedFriend.userId)
+    : [];
+  const lastMessageId = messages.at(-1)?.id || 0;
+  const isFollowingSelected = friends.some((f) => f.userId === selectedFriend?.userId);
 
   const showToast = (msg) => {
     setToastMessage(msg);
@@ -54,9 +71,6 @@ export default function FriendsActivity({ userId }) {
     try {
       const list = await getFollowingUsers(normalizedUserId);
       setFriends(list);
-      if (list.length > 0 && !selectedFriend) {
-        setSelectedFriend(list[0]);
-      }
     } catch (e) {
       setFriends([]);
     }
@@ -100,38 +114,79 @@ export default function FriendsActivity({ userId }) {
     fetchCatalogMovies();
   }, [normalizedUserId]);
 
-  // 2. Fetch Conversation Messages & Friend's Watchlist
-  const fetchConversation = async (friendId) => {
-    if (!friendId || !normalizedUserId) return;
-    try {
-      const list = await getConversation(normalizedUserId, friendId);
-      setMessages(list);
-    } catch (e) {
-      setMessages([]);
-      showToast(extractApiErrorMessage(e, "Unable to load conversation."));
-    }
+  // 2. Messages: load once, then ask only for newer ones
+  const addMessages = (list) => {
+    list.forEach((msg) => {
+      latestMessageIdRef.current = Math.max(latestMessageIdRef.current, msg.id);
+    });
+    if (list.length > 0) setAllMessages((prev) => mergeMessages(prev, list));
   };
 
-  const fetchFriendWatchlist = async (friendId) => {
-    if (!friendId) return;
+  const fetchNewMessages = async () => {
+    if (!normalizedUserId) return;
     try {
-      const list = await getWatchlist(friendId);
-      setFriendWatchlist(list);
+      addMessages(await getAllUserMessages(normalizedUserId, latestMessageIdRef.current - POLL_ID_OVERLAP));
+      setMessagesError("");
     } catch (e) {
-      setFriendWatchlist([]);
+      setMessagesError(extractApiErrorMessage(e, "Messages could not be loaded."));
     }
   };
 
   useEffect(() => {
-    if (selectedFriend) {
-      fetchConversation(selectedFriend.userId);
-      fetchFriendWatchlist(selectedFriend.userId);
+    latestMessageIdRef.current = 0;
+    setAllMessages([]);
+    setSeen(loadSeen(normalizedUserId));
+    fetchNewMessages();
+    return startPolling(fetchNewMessages, POLL_INTERVAL_MS);
+  }, [normalizedUserId]);
+
+  // A chat that is open on screen counts as read
+  useEffect(() => {
+    if (activeTab !== "CHAT" || !selectedFriend || lastMessageId <= (seen[selectedFriend.userId] || 0)) return;
+    const next = { ...loadSeen(normalizedUserId), [selectedFriend.userId]: lastMessageId };
+    setSeen(next);
+    saveSeen(normalizedUserId, next);
+  }, [activeTab, selectedFriend, lastMessageId]);
+
+  const watchlistRequestRef = useRef(0);
+  const fetchFriendWatchlist = async (friendId) => {
+    const request = ++watchlistRequestRef.current;
+    let list = [];
+    let error = "";
+    try {
+      list = await getWatchlist(friendId);
+    } catch (e) {
+      error =
+        e?.response?.status === 403
+          ? "You can see this watchlist if you follow this person or they share it with you."
+          : extractApiErrorMessage(e, "This watchlist could not be loaded.");
     }
-  }, [selectedFriend]);
+    // Ignore an answer that arrives after another contact was selected
+    if (request !== watchlistRequestRef.current) return;
+    setFriendWatchlist(list);
+    setFriendWatchlistError(error);
+  };
+
+  useEffect(() => {
+    setFriendWatchlist([]);
+    setFriendWatchlistError("");
+    if (selectedFriend) fetchFriendWatchlist(selectedFriend.userId);
+  }, [selectedFriend?.userId]);
+
+  const openChat = (person) => {
+    setSelectedFriend(person);
+    setActiveTab("CHAT");
+  };
+
+  const openSharedWatchlist = () => {
+    fetchFriendWatchlist(selectedFriend.userId);
+    setFriendWatchlistFilter("ALL");
+    setShowRightDrawer(true);
+  };
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
+  }, [selectedFriend?.userId, lastMessageId]);
 
   // 3. Send Message / Attach Movie / Share List
   const handleSendMessage = async (e) => {
@@ -147,7 +202,7 @@ export default function FriendsActivity({ userId }) {
         sharedMovieId: selectedMovieToShare?.movieId || null,
         sharedListType: null,
       });
-      setMessages((prev) => [...prev, sent]);
+      addMessages([sent]);
       setMessageInput("");
       setSelectedMovieToShare(null);
       setShowMoviePicker(false);
@@ -164,7 +219,7 @@ export default function FriendsActivity({ userId }) {
         message: `📑 Shared my curated MovieZone Watchlist with you!`,
         sharedListType: "WATCHLIST",
       });
-      setMessages((prev) => [...prev, sent]);
+      addMessages([sent]);
       showToast("Watchlist shared in direct message!");
     } catch (err) {
       showToast(extractApiErrorMessage(err, "Failed to share watchlist."));
@@ -186,17 +241,14 @@ export default function FriendsActivity({ userId }) {
       if (isFollowed) {
         await unfollowUser(normalizedUserId, targetUser.userId);
         setFriends((prev) => prev.filter((f) => f.userId !== targetUser.userId));
-        if (selectedFriend?.userId === targetUser.userId) {
-          setSelectedFriend(null);
-        }
         showToast(`Unfollowed ${targetUser.name}`);
       } else {
         await followUser(normalizedUserId, targetUser.userId);
         setFriends((prev) => [...prev, targetUser]);
-        setSelectedFriend(targetUser);
         showToast(`Now following ${targetUser.name}!`);
       }
       fetchFriendsActivity();
+      if (selectedFriend?.userId === targetUser.userId) fetchFriendWatchlist(targetUser.userId);
     } catch (err) {
       showToast(extractApiErrorMessage(err, "Unable to update follow status."));
     }
@@ -225,7 +277,7 @@ export default function FriendsActivity({ userId }) {
     }
   };
 
-  const filteredContacts = friends.filter((f) =>
+  const filteredContacts = contacts.filter((f) =>
     (f.name || `User ${f.userId}`).toLowerCase().includes(searchContactText.toLowerCase())
   );
 
@@ -272,10 +324,7 @@ export default function FriendsActivity({ userId }) {
               <div
                 key={f.userId}
                 className="ig-story-item"
-                onClick={() => {
-                  setSelectedFriend(f);
-                  setActiveTab("CHAT");
-                }}
+                onClick={() => openChat(f)}
               >
                 <div className="ig-story-ring-gradient">
                   <div className="ig-avatar-inner">{f.name ? f.name.charAt(0).toUpperCase() : "👤"}</div>
@@ -306,8 +355,16 @@ export default function FriendsActivity({ userId }) {
           </div>
 
           <div className="ig-threads-list">
+            {messagesError && (
+              <div className="ig-empty-inbox" role="alert">
+                <p>{messagesError}</p>
+                <button className="ig-blue-link-btn" onClick={fetchNewMessages}>
+                  Try again
+                </button>
+              </div>
+            )}
             {filteredContacts.length === 0 ? (
-              <div className="ig-empty-inbox">
+              !messagesError && <div className="ig-empty-inbox">
                 <p>No conversations found.</p>
                 <button className="ig-blue-link-btn" onClick={() => setActiveTab("DISCOVER")}>
                   + Connect with friends
@@ -320,10 +377,7 @@ export default function FriendsActivity({ userId }) {
                   <div
                     key={friend.userId}
                     className={`ig-thread-item ${isSelected ? "selected" : ""}`}
-                    onClick={() => {
-                      setSelectedFriend(friend);
-                      setActiveTab("CHAT");
-                    }}
+                    onClick={() => openChat(friend)}
                   >
                     <div className="ig-thread-avatar-wrap">
                       <div className="ig-thread-avatar">
@@ -333,9 +387,14 @@ export default function FriendsActivity({ userId }) {
                     <div className="ig-thread-info">
                       <div className="ig-thread-top">
                         <span className="ig-thread-name">{friend.name || `User #${friend.userId}`}</span>
+                        {friend.unread > 0 && (
+                          <span className="ig-unread-badge" aria-label={`${friend.unread} unread messages`}>
+                            {friend.unread}
+                          </span>
+                        )}
                       </div>
                       <div className="ig-thread-snippet">
-                        <span>Tap to chat & share movies</span>
+                        <span>{friend.lastMessage?.message || "Tap to chat & share movies"}</span>
                       </div>
                     </div>
                   </div>
@@ -413,7 +472,7 @@ export default function FriendsActivity({ userId }) {
                           @{selectedFriend.name?.toLowerCase().replace(/\s+/g, "_") || `user_${selectedFriend.userId}`} • MovieZone Cinema
                         </p>
                         <p className="ig-intro-bio">
-                          {friendWatchlist.length} movies in watchlist
+                          {friendWatchlistError || `${friendWatchlist.length} movies in watchlist`}
                         </p>
                         <div className="ig-intro-btn-row">
                           <button
@@ -489,12 +548,11 @@ export default function FriendsActivity({ userId }) {
                                       <div className="ig-collection-content">
                                         <h5>Curated Watchlist Collection</h5>
                                         <p>Browse full list of recommendations & saved titles</p>
-                                        <button
-                                          className="ig-btn-view-collection"
-                                          onClick={() => setShowRightDrawer(true)}
-                                        >
-                                          🔍 Open Shared Watchlist ({friendWatchlist.length})
-                                        </button>
+                                        {!isMe && (
+                                          <button className="ig-btn-view-collection" onClick={openSharedWatchlist}>
+                                            🔍 Open Shared Watchlist
+                                          </button>
+                                        )}
                                       </div>
                                     </div>
                                   )}
@@ -546,10 +604,10 @@ export default function FriendsActivity({ userId }) {
                           </div>
                           <h3>{selectedFriend.name}</h3>
                           <button
-                            className="ig-danger-pill-btn"
+                            className={isFollowingSelected ? "ig-danger-pill-btn" : "ig-btn-follow"}
                             onClick={() => handleToggleFollow(selectedFriend)}
                           >
-                            Unfollow
+                            {isFollowingSelected ? "Unfollow" : "Follow"}
                           </button>
                         </div>
 
@@ -580,7 +638,7 @@ export default function FriendsActivity({ userId }) {
 
                           <div className="ig-drawer-movies-list">
                             {filteredFriendWatchlist.length === 0 ? (
-                              <p className="ig-empty-drawer-note">No movies in this list.</p>
+                              <p className="ig-empty-drawer-note">{friendWatchlistError || "No movies in this list."}</p>
                             ) : (
                               filteredFriendWatchlist.map((m) => (
                                 <div key={m.movieId} className="ig-drawer-movie-item">
@@ -784,11 +842,7 @@ export default function FriendsActivity({ userId }) {
                           </button>
                           <button
                             className="ig-btn-direct-message"
-                            onClick={() => {
-                              if (!isFollowed) handleToggleFollow(userItem);
-                              setSelectedFriend(userItem);
-                              setActiveTab("CHAT");
-                            }}
+                            onClick={() => openChat(userItem)}
                           >
                             Message
                           </button>

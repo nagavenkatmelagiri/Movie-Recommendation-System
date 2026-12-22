@@ -21,17 +21,22 @@ You need Python 3.12 or newer, Node.js 20.19 or newer and PostgreSQL. The comman
 PowerShell and start in this folder. On Linux and macOS, use `venv/bin/python` instead of
 `.\venv\Scripts\python.exe`.
 
-1. **Dataset.** Download MovieLens 1M and put `movies.dat` and `ratings.dat` in
-   `ml-recommendation/dataset/ml-1m/`, as described in [ml-recommendation](ml-recommendation/README.md).
-   Read the [licence limits](#movielens-data-and-its-licence) first.
-
-2. **Recommendation service.** Copy `.env.example` to `.env` and set `ML_SERVICE_API_KEY`.
+1. **Recommendation service.** Copy `.env.example` to `.env` and set `ML_SERVICE_API_KEY`.
 
    ```powershell
    cd ml-recommendation
    python -m venv venv
    .\venv\Scripts\python.exe -m pip install -r requirements-dev.txt
    Copy-Item .env.example .env
+   ```
+
+2. **Dataset.** Read the [licence limits](#movielens-data-and-its-licence) first. This command downloads
+   MovieLens 32M (239 MB) and keeps a selection: 9,291 films from 1902 to 2023 and a million ratings.
+   How it chooses is described in [ml-recommendation](ml-recommendation/README.md).
+
+   ```powershell
+   cd ml-recommendation
+   .\venv\Scripts\python.exe fetch_movielens.py
    ```
 
 3. **Django.** Create an empty PostgreSQL database. Copy `.env.example` to `.env`, then set
@@ -99,7 +104,7 @@ This starts PostgreSQL, Django with Gunicorn, the recommendation service and the
 
    ```powershell
    docker compose up --build -d
-   docker compose exec django python manage.py import_movielens --path /dataset/ml-1m
+   docker compose exec django python manage.py import_movielens --from-ml-service
    docker compose exec django python manage.py createsuperuser
    ```
 
@@ -145,12 +150,14 @@ This Compose setup has its own database, separate from the one you use in develo
 
 ## MovieLens data and its licence
 
-Recommendations use the [MovieLens 1M dataset](https://grouplens.org/datasets/movielens/1m/) by
-GroupLens Research at the University of Minnesota. They do not endorse this project.
+Recommendations use the [MovieLens 32M dataset](https://grouplens.org/datasets/movielens/32m/) by
+GroupLens Research at the University of Minnesota. They do not endorse this project. The licence is
+saved next to the data as `README.txt`. In short:
 
-- Research use only. Commercial or revenue-bearing use needs permission from GroupLens.
-- Do not redistribute the data without permission. Never commit the files, put them in an image or
-  serve them. Free hosting builds an image that contains them, so that image must stay private.
+- The data may be used for research purposes. Commercial or revenue-bearing use needs permission from
+  GroupLens, so this site must stay free of advertising and payments.
+- The data, also in changed form, may be passed on only under the same conditions. This repository does
+  not contain it: `fetch_movielens.py` gets it from GroupLens. Never commit the files.
 - Acknowledge the dataset in any publication that uses it:
 
 > F. Maxwell Harper and Joseph A. Konstan. 2015. The MovieLens Datasets: History and Context.

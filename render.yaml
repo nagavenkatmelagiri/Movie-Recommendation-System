@@ -33,7 +33,7 @@ services:
     dockerfilePath: ./Dockerfile
     dockerContext: .
     # There is no paid shell or job, so each start updates the database, and the first one also
-    # imports the movies. If GroupLens cannot be reached, the next start tries again.
+    # gets the movies from moviezone-ml. Until that service is ready, it tries again every 30 seconds.
     dockerCommand: sh start-free-hosting.sh
     autoDeployTrigger: "off"
     healthCheckPath: /health

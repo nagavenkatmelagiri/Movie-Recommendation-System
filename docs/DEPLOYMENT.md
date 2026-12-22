@@ -18,24 +18,17 @@ a service that keeps the site awake: both services would then use up the 750 hou
 
 ## Before you start: the MovieLens licence
 
-The site shows the MovieLens film list and builds recommendations from its ratings. The licence, in
-the dataset's README, allows use "for any research purposes" and says:
+The site shows films from MovieLens 32M and builds recommendations from its ratings. Its licence allows
+use for research purposes, and passing the data on, also changed, under the same conditions. It forbids
+commercial use without permission and any suggestion that GroupLens or the University of Minnesota
+endorses the site.
 
-> The user may not redistribute the data without separate permission.
+So: **keep the site free, without advertising or payments**, and leave the credit at the bottom of every
+page. The licence speaks of research and doesn't mention personal websites. If you want certainty, ask
+GroupLens at the address in the dataset's README.
 
-It also forbids commercial use without permission. It doesn't say whether a public personal site counts
-as research, or whether showing the film titles and genres counts as redistribution. **Ask GroupLens
-first**, at the address in that README (`grouplens-info@cs.umn.edu`). For example:
-
-> Hello, I'm building a free, non-commercial movie recommendation website as a personal project. It
-> uses MovieLens 1M: the site shows film titles and genres, and the server uses the ratings to calculate
-> recommendations. The data files can't be downloaded from it, and the site credits GroupLens. Is this
-> allowed under the licence?
-
-What this project does about it: the files are not in the repository. The hosted build downloads
-them from GroupLens and checks that they are the expected files. Render keeps built images in a
-private registry. No page or address serves the files. Every page credits GroupLens. Don't add
-advertising or payments.
+The repository doesn't contain the data. The build of `moviezone-ml` downloads the official archive
+from GroupLens, checks it and keeps a selection of a million ratings. No page serves the files.
 
 ## 1. Put this version on GitHub
 
@@ -63,8 +56,9 @@ pushed first.
 4. When asked for `DATABASE_URL`, paste the connection string from Neon. Render fills in the other values.
 5. Click **Deploy Blueprint**. The first build takes several minutes.
 
-The first start of `moviezone-api` creates the tables and imports 3,883 movies. Its log says
-`created 3883`.
+The first start of `moviezone-api` creates the tables and gets 9,291 movies from
+`moviezone-ml`. While that service is still building, it tries again every 30 seconds. Its log then says
+`created 9291`.
 
 ## 4. Make yourself an admin
 
@@ -95,7 +89,7 @@ The first start of `moviezone-api` creates the tables and imports 3,883 movies. 
 | Every page says the server is waking up for minutes | Open the log of `moviezone-api`. A wrong `DATABASE_URL` is the most likely cause |
 | The website can't reach Django, although `/health` works | Compare the values below, correct them, and redeploy that service |
 | "Too many requests" when you log in once | See "Rate limits" below |
-| No movies | The download from GroupLens failed. Use **Manual Deploy > Restart service** on `moviezone-api` |
+| No movies | Check that `moviezone-ml` was built: its build downloads 239 MB from GroupLens. Then use **Manual Deploy > Restart service** on `moviezone-api` |
 
 These values must hold the addresses that Render shows for your services, without a `/` at the end:
 
@@ -139,4 +133,4 @@ Read on 22 December 2026. Free plans change, so check them again before you star
 - https://render.com/docs/static-site-headers and https://render.com/docs/redirects-rewrites
 - https://render.com/docs/build-pipeline
 - https://neon.com/docs/introduction/plans and https://neon.com/docs/connect/connection-pooling
-- https://grouplens.org/datasets/movielens/1m/ and the README inside the archive
+- https://grouplens.org/datasets/movielens/32m/ and the README inside the archive

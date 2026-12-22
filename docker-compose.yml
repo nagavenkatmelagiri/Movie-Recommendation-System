@@ -24,7 +24,7 @@ services:
       ML_LOAD_ON_STARTUP: "true"
     # No published port: only Django calls it
     volumes:
-      - ./ml-recommendation/dataset/ml-1m:/app/dataset/ml-1m:ro
+      - ./ml-recommendation/dataset/movielens-32m-selection:/app/dataset/movielens-32m-selection:ro
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:8001/health', timeout=3)"]
       interval: 10s
@@ -50,9 +50,6 @@ services:
       ML_SERVICE_API_KEY: ${ML_SERVICE_API_KEY}
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"
-    volumes:
-      # For the import_movielens command
-      - ./ml-recommendation/dataset/ml-1m:/dataset/ml-1m:ro
     depends_on:
       postgres:
         condition: service_healthy

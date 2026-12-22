@@ -53,14 +53,19 @@ pushed first.
 2. Click **New > Blueprint** and connect the `Movie-Recommendation-System` repository, branch `main`.
 3. Render lists three services: `moviezone-ml`, `moviezone-api` and `moviezone-web`. Check that both
    web services say **Free**.
-4. When asked for `DATABASE_URL`, paste the connection string from Neon. For `TMDB_API_KEY`, paste your
-   TMDB key to get posters and trailers, or enter `none`. Render fills in the other values.
+4. When asked for `DATABASE_URL`, paste the connection string from Neon. For `TMDB_API_KEY`, paste the
+   short **API Key** from https://www.themoviedb.org/settings/api to get posters and trailers, or enter
+   `none`. Render fills in the other values.
 5. Click **Deploy Blueprint**. The first build takes several minutes.
 
 The first start of `moviezone-api` creates the tables and gets 9,291 movies from
 `moviezone-ml`. While that service is still building, it tries again every 30 seconds. Its log then says
-`created 9291`. With a TMDB key, it then gets the posters in the background. If the service falls asleep
-before it is done, the next start continues.
+`created 9291`. With a TMDB key, it then gets the posters in the background, newest films first, and
+the log ends with `Done: ... with a poster`. This took 11 minutes on a laptop and may take longer here.
+The site already works meanwhile; films without a poster show a drawn cover. Keep a page of the site in
+use until it is done: if the service falls asleep before that, the next start continues.
+
+To add or change the key later, open **Environment** in `moviezone-api`, set `TMDB_API_KEY` and save.
 
 ## 4. Make yourself an admin
 

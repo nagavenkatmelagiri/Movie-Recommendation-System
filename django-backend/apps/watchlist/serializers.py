@@ -40,6 +40,9 @@ class WatchlistDtoSerializer(PrivateNotesMixin, serializers.ModelSerializer):
     genre = serializers.SerializerMethodField()
     releaseYear = serializers.SerializerMethodField()
     averageRating = serializers.SerializerMethodField()
+    posterUrl = serializers.CharField(source='movie.shown_poster_url', read_only=True)
+    overview = serializers.CharField(source='movie.shown_overview', read_only=True)
+    trailerKey = serializers.CharField(source='movie.shown_trailer_key', read_only=True)
     status = serializers.SerializerMethodField()
     notes = serializers.SerializerMethodField()
     userRating = serializers.SerializerMethodField()
@@ -56,6 +59,9 @@ class WatchlistDtoSerializer(PrivateNotesMixin, serializers.ModelSerializer):
             'genre',
             'releaseYear',
             'averageRating',
+            'posterUrl',
+            'overview',
+            'trailerKey',
             'status',
             'notes',
             'userRating',

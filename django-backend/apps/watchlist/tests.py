@@ -5,6 +5,7 @@ from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.test import TestCase
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from apps.chat.models import ChatMessage
@@ -139,6 +140,24 @@ class WatchlistAPITests(TestCase):
         deleted = self.client.delete(f'/watchlist/{self.user1.user_id}/{self.movie2.movie_id}')
         self.assertEqual(deleted.status_code, 204)
         self.assertEqual(self.client.delete(f'/watchlist/{self.user1.user_id}/{self.movie2.movie_id}').status_code, 404)
+
+    def test_watchlist_has_the_same_poster_description_and_trailer_as_the_catalog(self):
+        movie = Movie.objects.create(
+            title='Poster Film', genre='Drama', release_year=2001, tmdb_poster_path='/p.jpg',
+            tmdb_overview='From TMDB.', tmdb_trailer_key='abc', tmdb_fetched_at=timezone.now(),
+        )
+        bare = Movie.objects.create(title='Bare Film', genre='Drama', release_year=2002)
+        user = User.objects.create_user(email='poster@example.com', password='password123', name='Poster')
+        for film in (movie, bare):
+            Watchlist.objects.create(user=user, movie=film)
+        self.client.force_authenticate(user)
+        entries = {e['movieId']: e for e in self.client.get(f'/watchlist/{user.user_id}').data}
+        for film in (movie, bare):
+            catalog = self.client.get(f'/movies/{film.movie_id}').data
+            for field in ('posterUrl', 'overview', 'trailerKey'):
+                self.assertEqual(entries[film.movie_id][field], catalog[field], field)
+        self.assertEqual(entries[movie.movie_id]['posterUrl'], 'https://image.tmdb.org/t/p/w500/p.jpg')
+        self.assertIsNone(entries[bare.movie_id]['posterUrl'])
 
     def test_watchlist_cross_user_isolation(self):
         Watchlist.objects.create(user=self.user2, movie=self.movie1, status=WatchlistStatus.FAVORITE)

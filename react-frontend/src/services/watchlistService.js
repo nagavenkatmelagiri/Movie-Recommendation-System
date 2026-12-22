@@ -32,6 +32,13 @@ export async function updateWatchlist(payload) {
   return res.data;
 }
 
+/** The user's own saved entry for one movie, or null when it is not in their watchlist. */
+export async function getWatchlistEntry(userId, movieId) {
+  const list = await getWatchlist(userId);
+  return list.find((entry) => entry.movieId === Number(movieId)) || null;
+}
+
+/** Adds a movie if it is missing. An entry that already exists is returned unchanged. */
 export async function quickAddWatchlist(userId, movieId) {
   const res = await api.post(`/watchlist/${userId}/${movieId}`);
   return res.data;

@@ -1,8 +1,8 @@
 import React, { useEffect, useState, useRef } from "react";
 import { extractApiErrorMessage } from "../../services/apiConfig";
-import { getMovies } from "../../services/movieService";
+import { getMovieById, getMovies } from "../../services/movieService";
 import { getFriendsRatings } from "../../services/ratingService";
-import { getWatchlist, upsertWatchlist } from "../../services/watchlistService";
+import { getWatchlist, quickAddWatchlist } from "../../services/watchlistService";
 import {
   followUser,
   getFollowingUsers,
@@ -10,7 +10,8 @@ import {
   unfollowUser,
 } from "../../services/socialService";
 import { getConversation, sendMessage } from "../../services/chatService";
-import { getFallbackPoster, getVerifiedPosterUrl } from "../../services/tmdbService";
+import { formatQuickAddMessage } from "../../services/displayHelpers";
+import { getSharedMovie } from "../../services/sharedMovie";
 import MovieDetailModal from "../MovieDetailModal/MovieDetailModal";
 
 export default function FriendsActivity({ userId }) {
@@ -204,15 +205,23 @@ export default function FriendsActivity({ userId }) {
   // 5. Copy Movie to My Watchlist
   const handleCopyMovieToMyWatchlist = async (movie) => {
     try {
-      await upsertWatchlist({
-        movieId: movie.movieId,
-        status: "PLAN_TO_WATCH",
-        notes: `Shared by ${selectedFriend?.name || "friend"} via Direct Message`,
-        userRating: 0,
-      });
-      showToast(`Saved "${movie.title}" to your Watchlist!`);
+      const entry = await quickAddWatchlist(normalizedUserId, movie.movieId);
+      showToast(formatQuickAddMessage(movie.title, entry));
     } catch (err) {
       showToast(extractApiErrorMessage(err, "Unable to save movie to Watchlist."));
+    }
+  };
+
+  // Chat messages carry only a title and genre, so load the real movie before showing it.
+  const handleInspectSharedMovie = async (sharedMovie) => {
+    try {
+      setInspectMovie(await getMovieById(sharedMovie.movieId));
+    } catch (err) {
+      showToast(
+        err?.response?.status === 404
+          ? "This movie is no longer in the catalog."
+          : extractApiErrorMessage(err, "Unable to open this movie.")
+      );
     }
   };
 
@@ -421,6 +430,7 @@ export default function FriendsActivity({ userId }) {
                         {messages.map((msg, idx) => {
                           const isMe = msg.senderId === normalizedUserId;
                           const reaction = messageReactions[msg.id || idx];
+                          const sharedMovie = getSharedMovie(msg);
 
                           return (
                             <div
@@ -455,28 +465,20 @@ export default function FriendsActivity({ userId }) {
                                       <div className="ig-post-action-bar">
                                         <button
                                           className="ig-post-btn-play"
-                                          onClick={() =>
-                                            setInspectMovie({
-                                              movieId: msg.sharedMovieId || 1,
-                                              title: msg.sharedMovieTitle,
-                                              genre: msg.sharedMovieGenre,
-                                            })
-                                          }
+                                          disabled={!sharedMovie}
+                                          onClick={() => handleInspectSharedMovie(sharedMovie)}
                                         >
                                           🎬 View Movie
                                         </button>
                                         <button
                                           className="ig-post-btn-save"
-                                          onClick={() =>
-                                            handleCopyMovieToMyWatchlist({
-                                              movieId: msg.sharedMovieId || 1,
-                                              title: msg.sharedMovieTitle,
-                                            })
-                                          }
+                                          disabled={!sharedMovie}
+                                          onClick={() => handleCopyMovieToMyWatchlist(sharedMovie)}
                                         >
                                           🔖 Save to Watchlist
                                         </button>
                                       </div>
+                                      {!sharedMovie && <p>This movie is no longer in the catalog.</p>}
                                     </div>
                                   )}
 

@@ -109,6 +109,9 @@ class RefreshTokenSerializer(serializers.Serializer):
             jwt_serializer.is_valid(raise_exception=True)
         except TokenError as exc:
             raise AuthenticationFailed(str(exc))
+        except User.DoesNotExist:
+            # The account was deleted after this token was issued.
+            raise AuthenticationFailed('No active account found for the given token.')
 
         validated = jwt_serializer.validated_data
         return {

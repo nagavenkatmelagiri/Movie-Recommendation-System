@@ -45,6 +45,7 @@ const chatService = await import("../src/services/chatService.js");
 const adminService = await import("../src/services/adminService.js");
 const recommendationService = await import("../src/services/recommendationService.js");
 const displayHelpers = await import("../src/services/displayHelpers.js");
+const sharedMovie = await import("../src/services/sharedMovie.js");
 const movieSaveService = await import("../src/services/movieSaveService.js");
 
 function makeAxiosResponse(config, status, data) {
@@ -417,12 +418,15 @@ test("D3 & Phase 8.1.1: AuthView contains no hardcoded demo credentials or unsup
   }
 });
 
-test("D1 & D5: DashboardView Quick Add calls upsertWatchlist and renders rating history; FriendsActivity renders friend ratings", async () => {
+test("D1 & D5: DashboardView Quick Add uses the non-destructive endpoint and renders rating history; FriendsActivity renders friend ratings", async () => {
   const dashSrc = fs.readFileSync(path.resolve("src/pages/DashboardView/DashboardView.jsx"), "utf8");
   const friendsSrc = fs.readFileSync(path.resolve("src/components/FriendsActivity/FriendsActivity.jsx"), "utf8");
 
-  assert.ok(dashSrc.includes("upsertWatchlist("));
-  assert.ok(dashSrc.includes('status: "PLAN_TO_WATCH"'));
+  // Quick add must not use the overwriting upsert
+  for (const src of [dashSrc, friendsSrc]) {
+    assert.ok(src.includes("quickAddWatchlist(normalizedUserId,"));
+    assert.equal(src.includes("upsertWatchlist"), false);
+  }
   assert.ok(dashSrc.includes("quickAddPending"));
   assert.ok(dashSrc.includes("Your Recently Rated Movies"));
   assert.ok(dashSrc.includes("history.slice(0, 8).map"));
@@ -448,6 +452,43 @@ test("D1 & D5: DashboardView Quick Add calls upsertWatchlist and renders rating 
     assert.equal(postedBody.userId, undefined);
   } finally {
     restore();
+  }
+});
+
+test("A5: quick add sends no status, notes or rating, and reports the entry that is stored", async () => {
+  const requests = [];
+  const restore = withMockAdapter(async (config) => {
+    requests.push({ method: config.method, url: config.url, data: config.data });
+    return makeAxiosResponse(config, 200, { movieId: 55, status: "FAVORITE", notes: "keep me" });
+  });
+  try {
+    const entry = await watchlistService.quickAddWatchlist(7, 55);
+    assert.deepEqual(requests, [{ method: "post", url: "/watchlist/7/55", data: undefined }]);
+    assert.equal(displayHelpers.formatQuickAddMessage("Heat", entry), '"Heat" is in your Watchlist (Favorite).');
+  } finally {
+    restore();
+  }
+});
+
+test("A5: getWatchlistEntry returns the user's saved entry, or null", async () => {
+  const saved = { movieId: 55, status: "COMPLETED", notes: "mine" };
+  const restore = withMockAdapter(async (config) => {
+    assert.equal(config.url, "/watchlist/7");
+    return makeAxiosResponse(config, 200, [{ movieId: 1, status: "WATCHING" }, saved]);
+  });
+  try {
+    assert.deepEqual(await watchlistService.getWatchlistEntry(7, 55), saved);
+    assert.equal(await watchlistService.getWatchlistEntry(7, 99), null);
+  } finally {
+    restore();
+  }
+});
+
+test("A5: a shared movie that was deleted never falls back to another movie", () => {
+  const live = { sharedMovieId: 9, sharedMovieTitle: "Heat", sharedMovieGenre: "Crime" };
+  assert.deepEqual(sharedMovie.getSharedMovie(live), { movieId: 9, title: "Heat", genre: "Crime" });
+  for (const id of [null, undefined, 0, "", "x"]) {
+    assert.equal(sharedMovie.getSharedMovie({ ...live, sharedMovieId: id }), null);
   }
 });
 

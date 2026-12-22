@@ -2118,6 +2118,12 @@ body {
   cursor: pointer;
 }
 
+.ig-post-btn-play:disabled,
+.ig-post-btn-save:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 /* Instagram Shared Watchlist Collection Card */
 .ig-shared-collection-card {
   margin-top: 8px;

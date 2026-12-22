@@ -3,11 +3,11 @@ import AiMoodRecommender from "../../components/AiMoodRecommender/AiMoodRecommen
 import MovieDetailModal from "../../components/MovieDetailModal/MovieDetailModal";
 import { getFallbackPoster, fetchMovieMetadata, getVerifiedPosterUrl } from "../../services/tmdbService";
 import { extractApiErrorMessage } from "../../services/apiConfig";
-import { formatAverageRating, formatMatchBadge } from "../../services/displayHelpers";
+import { formatAverageRating, formatMatchBadge, formatQuickAddMessage } from "../../services/displayHelpers";
 import { getTrendingMovies } from "../../services/movieService";
 import { getRatingHistory } from "../../services/ratingService";
 import { getPersonalizedRecommendations } from "../../services/recommendationService";
-import { upsertWatchlist } from "../../services/watchlistService";
+import { quickAddWatchlist } from "../../services/watchlistService";
 
 export default function DashboardView({ userId, onWatchlistAdded }) {
   const [recommendations, setRecommendations] = useState([]);
@@ -55,13 +55,8 @@ export default function DashboardView({ userId, onWatchlistAdded }) {
     setQuickAddPending(true);
     setQuickAddFeedback({ type: "", message: "" });
     try {
-      await upsertWatchlist({
-        movieId: heroMovie.movieId,
-        status: "PLAN_TO_WATCH",
-        notes: "",
-        userRating: 0,
-      });
-      setQuickAddFeedback({ type: "success", message: `Added "${heroMovie.title}" to Watchlist!` });
+      const entry = await quickAddWatchlist(normalizedUserId, heroMovie.movieId);
+      setQuickAddFeedback({ type: "success", message: formatQuickAddMessage(heroMovie.title, entry) });
       if (onWatchlistAdded) onWatchlistAdded(heroMovie);
     } catch (err) {
       setQuickAddFeedback({

@@ -38,12 +38,19 @@ def _annotated_movies_queryset():
     )
 
 
+def _clean_text_param(name, value):
+    """Trim a text query parameter. PostgreSQL cannot store or compare NUL characters."""
+    if value and '\x00' in value:
+        raise ValidationError({name: ['Null characters are not allowed.']})
+    return (value or '').strip()
+
+
 def _apply_movie_filters(queryset, params):
-    title_q = (params.get('q') or params.get('title') or params.get('search') or '').strip()
+    title_q = _clean_text_param('q', params.get('q') or params.get('title') or params.get('search'))
     if title_q:
         queryset = queryset.filter(Q(title__icontains=title_q))
 
-    genre_q = (params.get('genre') or '').strip()
+    genre_q = _clean_text_param('genre', params.get('genre'))
     if genre_q and genre_q.lower() != 'all':
         queryset = queryset.filter(genre__icontains=genre_q)
 
@@ -113,8 +120,7 @@ class MovieSearchView(APIView):
 
     def get(self, request):
         # Match Spring MovieController.searchByGenre(@RequestParam String genre) -> MovieRepository.findByGenre(genre)
-        raw_genre = request.query_params.get('genre')
-        genre_val = raw_genre.strip() if raw_genre is not None else ''
+        genre_val = _clean_text_param('genre', request.query_params.get('genre'))
         if not genre_val:
             raise ValidationError({'genre': ["The 'genre' query parameter is required."]})
 

@@ -54,7 +54,7 @@ Verified against the Spring Boot source files in `springboot-backend/movie-recom
       "refreshToken": "<rotated-refresh-jwt>"
     }
     ```
-  - **Behavior:** Validates refresh token, rejects expired/blacklisted/access tokens (`401`), rotates refresh token (`ROTATE_REFRESH_TOKENS=True`), and blacklists the previous refresh token (`BLACKLIST_AFTER_ROTATION=True`).
+  - **Behavior:** Validates refresh token, rejects expired/blacklisted/access tokens and tokens of deleted or deactivated users (`401`), rotates refresh token (`ROTATE_REFRESH_TOKENS=True`), and blacklists the previous refresh token (`BLACKLIST_AFTER_ROTATION=True`).
 - **POST `/auth/logout`** & **POST `/api/auth/logout/`**
   - **Auth Required:** Yes (`Authorization: Bearer <access-jwt>`)
   - **Request:** `{"refreshToken": "<refresh-jwt>"}` (alias `refresh` also accepted)
@@ -104,6 +104,7 @@ Verified against the Spring Boot source files in `springboot-backend/movie-recom
   - **Query Parameters:**
     - `q` / `title` / `search` (case-insensitive partial title match, trimmed)
     - `genre` (case-insensitive substring match, trimmed; `"all"` ignored)
+    - A NUL character in a text parameter returns `400 Bad Request` (also on `/movies/search`).
     - `releaseYear` / `release_year` (integer filter; non-integer returns `400 Bad Request`)
     - `sort` (`RATING_DESC`, `RATING_ASC`, `YEAR_DESC`, `YEAR_ASC`, `TITLE_ASC`, `TITLE_DESC`; default `-release_year, title, movie_id` with deterministic `movie_id` tiebreaker)
     - `page` & `pageSize` / `page_size` (optional explicit pagination; default `20`, max `100`). **When `page` is omitted, returns a bare JSON array `[...]` for React compatibility.** When `page` is provided, returns `{"count", "next", "previous", "results"}`.

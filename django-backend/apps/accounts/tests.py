@@ -497,6 +497,15 @@ class AuthTests(TestCase):
         req = factory.get('/dummy-admin/', HTTP_AUTHORIZATION=f'Bearer {jwt_token}')
         return view(req)
 
+    def test_refresh_for_deleted_user_returns_401(self):
+        user = User.objects.create_user(email='gone@example.com', password='StrongPass!2026', name='Gone')
+        login = self.client.post(self.login_url, {'email': 'gone@example.com', 'password': 'StrongPass!2026'}, format='json')
+        user.delete()
+        for url in (self.refresh_url, '/api/auth/refresh/'):
+            resp = self.client.post(url, {'refreshToken': login.data['refreshToken']}, format='json')
+            self.assertEqual(resp.status_code, 401)
+            self.assertNotIn('token', resp.data)
+
     def test_login_rate_limiting(self):
         for _ in range(10):
             self.client.post(self.login_url, {

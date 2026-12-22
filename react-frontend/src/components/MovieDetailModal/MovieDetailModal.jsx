@@ -5,6 +5,7 @@ import { extractApiErrorMessage } from "../../services/apiConfig";
 import { formatAverageRating } from "../../services/displayHelpers";
 import { getUserMovieRating } from "../../services/ratingService";
 import { saveMovieChanges } from "../../services/movieSaveService";
+import { getWatchlistEntry } from "../../services/watchlistService";
 
 export default function MovieDetailModal({
   movie,
@@ -17,9 +18,14 @@ export default function MovieDetailModal({
 }) {
   const [meta, setMeta] = useState({ posterUrl: null, backdropUrl: null, overview: null, embedTrailerUrl: null });
   const [loadingMeta, setLoadingMeta] = useState(true);
-  const [selectedStatus, setSelectedStatus] = useState(currentWatchlistStatus || "PLAN_TO_WATCH");
-  const [myRating, setMyRating] = useState(userRating || movie?.userRating || 0);
-  const [notes, setNotes] = useState(movie?.notes || "");
+  // A friend's watchlist item also carries a status and rating. Only start from the user's own.
+  const ownEntry = movie && Number(movie.userId) === Number(userId) ? movie : null;
+  const [selectedStatus, setSelectedStatus] = useState(
+    currentWatchlistStatus || ownEntry?.status || "PLAN_TO_WATCH"
+  );
+  const [myRating, setMyRating] = useState(userRating || ownEntry?.userRating || 0);
+  const [notes, setNotes] = useState(ownEntry?.notes || "");
+  const [entryNotice, setEntryNotice] = useState("");
   const [review, setReview] = useState("");
   // Which fields the user has changed. Only these are saved, and loaded data never replaces them.
   const editedRef = useRef({});
@@ -36,11 +42,25 @@ export default function MovieDetailModal({
     setShowTrailer(false);
     setImgError(false);
     setSaveError("");
+    setEntryNotice("");
     editedRef.current = {};
 
-    // Fetch existing user rating & review if available
+    // Load what this user has already saved for the movie
     const normalizedUserId = Number(userId) || 0;
     if (movie.movieId && normalizedUserId > 0) {
+      getWatchlistEntry(normalizedUserId, movie.movieId)
+        .then((entry) => {
+          if (!isMounted || !entry) return;
+          if (!editedRef.current.status) setSelectedStatus(entry.status);
+          if (!editedRef.current.notes) setNotes(entry.notes || "");
+          setEntryNotice("In your watchlist.");
+        })
+        .catch(() => {
+          if (isMounted) {
+            setEntryNotice("Your saved status and notes could not be loaded. Saving keeps anything you do not change.");
+          }
+        });
+
       getUserMovieRating(normalizedUserId, movie.movieId)
         .then((data) => {
           if (isMounted && data) {
@@ -251,6 +271,7 @@ export default function MovieDetailModal({
 
             {/* Watchlist & Rating Section */}
             <div className="modal-action-box">
+              {entryNotice && <p role="status">{entryNotice}</p>}
               <div className="action-row">
                 <label className="action-label">Watchlist Status:</label>
                 <select className="cinematic-select" value={selectedStatus} onChange={handleStatusChange}>

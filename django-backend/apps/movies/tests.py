@@ -158,6 +158,15 @@ class MovieAPITests(TestCase):
         self.assertEqual(self.client.get('/movies?releaseYear=notanint').status_code, 400)
         self.assertEqual(self.client.get('/movies?sort=INVALID').status_code, 400)
 
+    def test_null_characters_in_search_return_400(self):
+        for url in (
+            '/movies?q=mat%00rix', '/movies?title=%00', '/movies?search=a%00', '/api/movies/?genre=Sci%00Fi',
+            '/movies/search?genre=Sci%00Fi',
+        ):
+            resp = self.client.get(url)
+            self.assertEqual(resp.status_code, 400, url)
+            self.assertIn('Null characters', str(resp.data))
+
     def test_trending_and_average_rating_aggregates(self):
         m_unrated = Movie.objects.create(title='Unrated', genre='Drama', release_year=2020)
         m_low = Movie.objects.create(title='Low', genre='Drama', release_year=2021)

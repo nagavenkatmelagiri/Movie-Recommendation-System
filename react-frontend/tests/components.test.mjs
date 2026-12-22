@@ -33,7 +33,7 @@ const MODAL = "/src/components/MovieDetailModal/MovieDetailModal.jsx";
 
 test("A3: the movie dialog keeps private notes and the public review in separate inputs", async () => {
   const html = await render(MODAL, {
-    movie: { movieId: 5, title: "Heat", releaseYear: 1995, genre: "Crime", notes: "my note" },
+    movie: { movieId: 5, title: "Heat", releaseYear: 1995, genre: "Crime", userId: 1, notes: "my note" },
     userId: 1,
     onClose() {},
   });
@@ -127,4 +127,15 @@ test("A4: no invented ratings, presence or synopsis remain in the views", async 
   assert.equal(read("pages/WatchlistView/WatchlistView.jsx").includes("3.8"), false);
   assert.equal(read("components/FriendsActivity/FriendsActivity.jsx").includes("Active now"), false);
   assert.equal(read("pages/DashboardView/DashboardView.jsx").includes("An outstanding movie pick"), false);
+});
+
+test("A5: the dialog starts from the user's own entry and ignores a friend's status and rating", async () => {
+  const entry = { movieId: 5, title: "Heat", releaseYear: 1995, genre: "Crime", status: "FAVORITE", userRating: 5 };
+  const own = await render(MODAL, { movie: { ...entry, userId: 1 }, userId: "1", onClose() {} });
+  assert.match(own, /<option value="FAVORITE" selected="">/);
+
+  const friends = await render(MODAL, { movie: { ...entry, userId: 2 }, userId: "1", onClose() {} });
+  assert.match(friends, /<option value="PLAN_TO_WATCH" selected="">/);
+  const unrated = await render(MODAL, { movie: { ...entry, userId: 2, userRating: 0 }, userId: "1", onClose() {} });
+  assert.equal(friends, unrated);
 });

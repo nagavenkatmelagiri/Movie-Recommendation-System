@@ -14,7 +14,7 @@ from django.test import SimpleTestCase, TestCase, override_settings
 from django.utils import timezone
 
 from apps.movies import tmdb
-from apps.movies.management.commands import add_tmdb_key
+from apps.movies.management.commands import add_tmdb_key, fetch_posters
 from apps.movies.models import Movie
 
 KEY = 'k' * 32
@@ -45,7 +45,7 @@ class FakeTmdb:
                 answer = answer.pop(0) if len(answer) > 1 else answer[0]
         if isinstance(answer, int):
             raise urllib.error.HTTPError(request.full_url, answer, 'x', Message(), BytesIO())
-        if isinstance(answer, Exception):
+        if isinstance(answer, BaseException):
             raise answer
         return BytesIO(json.dumps(answer).encode())
 
@@ -142,6 +142,24 @@ class FetchPostersTests(FakeInternet, TestCase):
         self.run_command()
         self.assertEqual(Movie.objects.filter(tmdb_poster_path='/p.jpg').count(), 5)
         self.assertEqual(fake.film_requests().count(1), 1)
+
+    def test_stopping_keeps_every_film_that_was_fetched(self):
+        for number in range(1, 8):
+            Movie.objects.create(title=str(number), release_year=2000, tmdb_id=number)
+        with patch.object(fetch_posters, 'WORKERS', 1), patch.object(fetch_posters, 'SAVE_EVERY', 2):
+            self.use({number: self.FILM for number in range(1, 8)} | {6: KeyboardInterrupt()})
+            with self.assertRaisesMessage(CommandError, 'Stopped. 5 movies are saved'):
+                self.run_command()
+        self.assertEqual(Movie.objects.filter(tmdb_poster_path='/p.jpg').count(), 5)
+
+    def test_gives_up_when_tmdb_stops_answering(self):
+        for number in range(1, 21):
+            Movie.objects.create(title=str(number), release_year=2000, tmdb_id=number)
+        with patch.object(fetch_posters, 'WORKERS', 1), patch.object(fetch_posters, 'GIVE_UP_AFTER', 3):
+            self.use({1: self.FILM} | {number: 400 for number in range(2, 21)})
+            with self.assertRaisesMessage(CommandError, 'does not answer'):
+                self.run_command()
+        self.assertEqual(Movie.objects.filter(tmdb_fetched_at__isnull=False).count(), 1)
 
     def test_old_data_is_renewed_and_never_shown_after_six_months(self):
         def movie(number, days):

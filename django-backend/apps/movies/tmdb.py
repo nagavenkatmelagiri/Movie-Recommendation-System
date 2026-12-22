@@ -45,7 +45,8 @@ _pace = _Pace()
 
 
 def _open(request):
-    return urllib.request.urlopen(request, timeout=20)
+    # Answers take under 2 seconds, but now and then a connection never opens. Trying again soon is quicker.
+    return urllib.request.urlopen(request, timeout=6)
 
 
 def _get(path, key, **parameters):

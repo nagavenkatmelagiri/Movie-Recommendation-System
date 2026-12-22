@@ -10,8 +10,9 @@ from apps.movies import tmdb
 from apps.movies.models import TMDB_KEEP_DAYS, Movie
 
 REFRESH_AFTER_DAYS = 150
-BATCH = 200
-WORKERS = 8
+SAVE_EVERY = 100
+WORKERS = 12
+GIVE_UP_AFTER = 50  # films in a row without an answer
 FIELDS = ('tmdb_poster_path', 'tmdb_overview', 'tmdb_trailer_key', 'tmdb_fetched_at')
 NOTHING = dict.fromkeys(FIELDS)
 
@@ -65,34 +66,47 @@ class Command(BaseCommand):
             self.stdout.write(self.style.SUCCESS('All movies with a TMDB ID are up to date.'))
             return
         self.stdout.write(f'Getting {len(movies)} movies from TMDB. You can stop with Ctrl+C and continue later.')
-        done = posters = trailers = failed = 0
-        pool = ThreadPoolExecutor(WORKERS)
-        try:
-            for start in range(0, len(movies), BATCH):
-                batch = movies[start:start + BATCH]
-                saved = []
-                for movie, film in zip(batch, pool.map(lambda movie: fetch(movie, key), batch)):
-                    if film is None:
-                        failed += 1
-                        continue
-                    for field, value in film.items():
-                        setattr(movie, field, value)
-                    movie.tmdb_fetched_at = timezone.now()
-                    saved.append(movie)
-                if not saved:
-                    raise CommandError('TMDB does not answer. What was fetched is saved; run this again later.')
-                Movie.objects.bulk_update(saved, FIELDS)
-                done += len(saved)
-                posters += sum(bool(movie.tmdb_poster_path) for movie in saved)
-                trailers += sum(bool(movie.tmdb_trailer_key) for movie in saved)
+        done = posters = trailers = failed = failed_in_a_row = 0
+        unsaved = []
+
+        def save():
+            nonlocal done
+            if unsaved:
+                Movie.objects.bulk_update(unsaved, FIELDS)
+                done += len(unsaved)
+                unsaved.clear()
                 self.stdout.write(f'{done} of {len(movies)}')
                 self.stdout.flush()
+
+        pool = ThreadPoolExecutor(WORKERS)
+        try:
+            for movie, film in zip(movies, pool.map(lambda movie: fetch(movie, key), movies)):
+                if film is None:
+                    failed += 1
+                    failed_in_a_row += 1
+                    if failed_in_a_row == GIVE_UP_AFTER:
+                        break
+                    continue
+                failed_in_a_row = 0
+                for field, value in film.items():
+                    setattr(movie, field, value)
+                movie.tmdb_fetched_at = timezone.now()
+                posters += bool(movie.tmdb_poster_path)
+                trailers += bool(movie.tmdb_trailer_key)
+                unsaved.append(movie)
+                if len(unsaved) == SAVE_EVERY:
+                    save()
+            save()
         except tmdb.TmdbKeyRefused as error:
+            save()
             raise CommandError(f'{error} What was fetched before is saved.') from None
         except KeyboardInterrupt:
+            save()
             raise CommandError(f'Stopped. {done} movies are saved; run this again to continue.') from None
         finally:
             pool.shutdown(cancel_futures=True)
+        if not done or failed_in_a_row == GIVE_UP_AFTER:
+            raise CommandError('TMDB does not answer. What was fetched is saved; run this again later.')
         self.stdout.write(self.style.SUCCESS(f'Done: {done} movies, {posters} with a poster and {trailers} with a trailer.'))
         if failed:
             self.stdout.write(f'{failed} movies got no answer. Run this again to try them once more.')

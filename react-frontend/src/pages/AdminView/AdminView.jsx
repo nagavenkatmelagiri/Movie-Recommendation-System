@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
-import { API_BASE_URL, extractApiErrorMessage } from "../../services/apiConfig";
+import { extractApiErrorMessage } from "../../services/apiConfig";
 import { getMovies } from "../../services/movieService";
+import SystemHealth from "./SystemHealth.jsx";
 import {
   createAdminMovie,
   deleteAdminMovie,
@@ -490,54 +491,7 @@ export default function AdminView() {
       )}
 
       {/* ================= TAB 3: SERVER & DIAGNOSTICS ================= */}
-      {activeAdminTab === "SYSTEM" && (
-        <div className="admin-users-explorer glass-card">
-          <div className="explorer-header">
-            <div className="explorer-title-box">
-              <h3>⚙️ System Infrastructure & Microservice Health</h3>
-              <p>Live health indicators and architectural telemetry.</p>
-            </div>
-          </div>
-
-          <div className="system-health-grid">
-            <div className="system-health-card glass-card">
-              <div className="health-card-top">
-                <span className="health-dot online" />
-                <h4>Django REST Framework API</h4>
-              </div>
-              <p>Host: <code>{API_BASE_URL}</code></p>
-              <span className="health-badge-ok">ACTIVE • JWT Auth</span>
-            </div>
-
-            <div className="system-health-card glass-card">
-              <div className="health-card-top">
-                <span className="health-dot online" />
-                <h4>Python FastAPI ML Microservice</h4>
-              </div>
-              <p>Gateway: <code>Proxied via Django /ml/*</code></p>
-              <span className="health-badge-ok">ACTIVE • Scikit-Learn Hybrid & TF-IDF</span>
-            </div>
-
-            <div className="system-health-card glass-card">
-              <div className="health-card-top">
-                <span className="health-dot online" />
-                <h4>PostgreSQL 17 Database</h4>
-              </div>
-              <p>Database: <code>movie_recommendation_django</code></p>
-              <span className="health-badge-ok">HEALTHY • Port 5432</span>
-            </div>
-
-            <div className="system-health-card glass-card">
-              <div className="health-card-top">
-                <span className="health-dot online" />
-                <h4>React 18 Production Frontend</h4>
-              </div>
-              <p>Web Server: <code>http://localhost:5173</code></p>
-              <span className="health-badge-ok">ACTIVE • Nginx Container</span>
-            </div>
-          </div>
-        </div>
-      )}
+      {activeAdminTab === "SYSTEM" && <SystemHealth />}
 
       {/* Add Movie Modal */}
       {showAddMovieModal && (
@@ -664,7 +618,7 @@ export default function AdminView() {
                       <div key={idx} className="user-rating-item glass-card">
                         <div className="rating-item-header">
                           <h4>{r.movie?.title}</h4>
-                          <span className="rating-score-stars">{"★".repeat(r.score || 5)} ({r.score} / 5.0)</span>
+                          <span className="rating-score-stars">{"★".repeat(r.score || 0)} ({r.score} / 5.0)</span>
                         </div>
                         <span className="rating-genre-tag">{r.movie?.genre || "Cinema"}</span>
                         {r.reviewText && <p className="rating-review-text">"{r.reviewText}"</p>}

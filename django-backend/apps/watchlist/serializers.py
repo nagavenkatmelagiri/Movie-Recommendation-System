@@ -65,19 +65,17 @@ class WatchlistDtoSerializer(PrivateNotesMixin, serializers.ModelSerializer):
         read_only_fields = fields
 
     def get_title(self, obj):
-        return obj.movie.title if obj.movie_id and obj.movie else f"Movie #{obj.movie_id}"
+        return obj.movie.title
 
     def get_genre(self, obj):
-        return obj.movie.genre if obj.movie_id and obj.movie else "Cinema"
+        return obj.movie.genre
 
     def get_releaseYear(self, obj):
-        return obj.movie.release_year if obj.movie_id and obj.movie else 2024
+        return obj.movie.release_year
 
     def get_averageRating(self, obj):
-        avg = getattr(obj, '_movie_avg', None)
-        if avg is not None and float(avg) > 0:
-            return round(float(avg), 1)
-        return 3.8
+        # 0.0 means "not rated", as in the movie catalog.
+        return round(float(getattr(obj, '_movie_avg', None) or 0.0), 1)
 
     def get_status(self, obj):
         return obj.status or WatchlistStatus.PLAN_TO_WATCH

@@ -92,7 +92,7 @@ class WatchlistAPITests(TestCase):
         self.assertEqual(r1.data['status'], 'PLAN_TO_WATCH')
         self.assertEqual(r1.data['notes'], '')
         self.assertEqual(r1.data['userRating'], 0)
-        self.assertEqual(r1.data['averageRating'], 3.8)
+        self.assertEqual(r1.data['averageRating'], 0.0)
 
         # Test all 4 valid statuses via PUT/POST upsert (including trim + uppercase)
         for raw_status, expected in [

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import MovieDetailModal from "../../components/MovieDetailModal/MovieDetailModal";
 import { getFallbackPoster, getVerifiedPosterUrl } from "../../services/tmdbService";
 import { extractApiErrorMessage } from "../../services/apiConfig";
+import { formatAverageRating } from "../../services/displayHelpers";
 import { getWatchlist, removeFromWatchlist } from "../../services/watchlistService";
 
 const STATUS_TABS = [
@@ -135,7 +136,7 @@ export default function WatchlistView({
         <div className="watchlist-movie-grid">
           {filteredList.map((movie) => {
             const fallback = getFallbackPoster(movie.title, movie.genres || movie.genre, movie.movieId);
-            const posterUrl = movie.posterUrl || getVerifiedPosterUrl(movie.title);
+            const posterUrl = movie.posterUrl || getVerifiedPosterUrl(movie.title, movie.releaseYear);
             const statusLabel =
               movie.status === "WATCHING"
                 ? "🍿 Watching"
@@ -168,7 +169,7 @@ export default function WatchlistView({
                   <h4 className="card-title">{movie.title}</h4>
                   <p className="card-genre">{movie.genre || "Cinema"}</p>
                   <div className="card-meta-row">
-                    <span>⭐ {movie.averageRating || "3.8"}</span>
+                    <span>⭐ {formatAverageRating(movie.averageRating)}</span>
                     <span>📅 {movie.releaseYear || "N/A"}</span>
                   </div>
 

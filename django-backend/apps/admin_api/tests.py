@@ -1,9 +1,12 @@
 import threading
-from unittest.mock import patch
+import urllib.error
+from unittest.mock import MagicMock, patch
+
+import django
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
-from django.db import connections
-from django.test import TestCase, TransactionTestCase
+from django.db import connection, connections
+from django.test import TestCase, TransactionTestCase, override_settings
 from rest_framework.test import APIClient
 
 from apps.accounts.models import UserRole
@@ -89,6 +92,40 @@ class AdminAPITests(TestCase):
         self.assertEqual(len(detail.data['recentMessages']), 1)
         self.assertNotIn('password', str(detail.data))
         self.assertEqual(self.client.get('/admin/users/999999').status_code, 404)
+
+    def test_admin_health_reports_real_state(self):
+        self.assertEqual(self.client.get('/admin/health').status_code, 401)
+        self._auth_as('admu1@example.com')
+        self.assertEqual(self.client.get('/admin/health').status_code, 403)
+
+        self._auth_as('adm1@example.com')
+        configured = override_settings(ML_SERVICE_BASE_URL='http://ml.test', ML_SERVICE_API_KEY='test-key')
+        urlopen = 'apps.movies.ml_client.urllib.request.urlopen'
+
+        def ml_status(**mock_kwargs):
+            with configured, patch(urlopen, **mock_kwargs):
+                resp = self.client.get('/api/admin/health/')
+            self.assertEqual(resp.status_code, 200)
+            self.assertNotIn('test-key', resp.content.decode())
+            self.assertNotIn('ml.test', resp.content.decode())
+            return resp.data['mlService']['status']
+
+        ready = MagicMock()
+        ready.__enter__.return_value.status = 200
+        self.assertEqual(ml_status(return_value=ready), 'ready')
+        self.assertEqual(ml_status(side_effect=urllib.error.HTTPError('u', 503, '', {}, None)), 'model_not_loaded')
+        self.assertEqual(ml_status(side_effect=urllib.error.HTTPError('u', 404, '', {}, None)), 'unknown')
+        self.assertEqual(ml_status(side_effect=urllib.error.URLError('refused')), 'unreachable')
+        self.assertEqual(ml_status(side_effect=TimeoutError()), 'unreachable')
+
+        with override_settings(ML_SERVICE_BASE_URL='', ML_SERVICE_API_KEY=''):
+            data = self.client.get('/admin/health').data
+        self.assertEqual(data['mlService'], {'status': 'not_configured'})
+        self.assertEqual(data['database']['status'], 'ok')
+        with connection.cursor() as cursor:
+            cursor.execute('SHOW server_version')
+            self.assertEqual(data['database']['version'], cursor.fetchone()[0])
+        self.assertEqual(data['api'], {'status': 'ok', 'version': django.get_version()})
 
     def test_admin_role_updates_and_last_admin_safeguards(self):
         self._auth_as('adm1@example.com')

@@ -1,10 +1,13 @@
 import re
+
+import django
 from django.contrib.auth import get_user_model
-from django.db import transaction
+from django.db import DatabaseError, connection, transaction
 from django.db.models import Avg, Count, FloatField, IntegerField, OuterRef, Q, Subquery, Value
 from django.db.models.functions import Coalesce
 from django.http import Http404
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
@@ -17,6 +20,7 @@ from apps.accounts.serializers import UserProfileSerializer
 from apps.admin_api.serializers import AdminRoleUpdateSerializer, AdminUserSummarySerializer
 from apps.chat.models import ChatMessage
 from apps.chat.serializers import ChatMessageSerializer
+from apps.movies.ml_client import check_ml_service_health
 from apps.movies.models import Movie
 from apps.ratings.models import Rating
 from apps.ratings.serializers import RatingSerializer
@@ -76,6 +80,29 @@ class AdminStatsView(APIView):
             'totalMessages': ChatMessage.objects.count(),
             'systemAverageRating': avg_val,
             'genreDistribution': genre_distribution,
+        }, status=status.HTTP_200_OK)
+
+
+def _check_database():
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute('SHOW server_version')
+            version = cursor.fetchone()[0]
+    except DatabaseError:
+        return {'status': 'unreachable', 'engine': connection.display_name, 'version': None}
+    return {'status': 'ok', 'engine': connection.display_name, 'version': version}
+
+
+class AdminHealthView(APIView):
+    """Checks each service when asked. Nothing here is assumed or hardcoded."""
+    permission_classes = (IsAuthenticated, IsAdminRole)
+
+    def get(self, request):
+        return Response({
+            'checkedAt': timezone.now(),
+            'api': {'status': 'ok', 'version': django.get_version()},
+            'database': _check_database(),
+            'mlService': {'status': check_ml_service_health()},
         }, status=status.HTTP_200_OK)
 
 

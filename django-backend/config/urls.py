@@ -26,8 +26,8 @@ urlpatterns = [
     re_path(r'^api/admin/movies/(?P<movie_id>\d+)/?$', AdminMovieDeleteView.as_view(), name='api-admin-movie-delete'),
 
     # Phase 6: Admin Dashboard & User Management (must precede Django admin/ catch-all)
-    re_path(r'^admin/(?=(?:stats|users)(?:/|$))', include(('apps.admin_api.urls', 'admin_api'), namespace='admin-api')),
-    re_path(r'^api/admin/(?=(?:stats|users)(?:/|$))', include(('apps.admin_api.urls', 'admin_api'), namespace='api-admin-api')),
+    re_path(r'^admin/(?=(?:health|stats|users)(?:/|$))', include(('apps.admin_api.urls', 'admin_api'), namespace='admin-api')),
+    re_path(r'^api/admin/(?=(?:health|stats|users)(?:/|$))', include(('apps.admin_api.urls', 'admin_api'), namespace='api-admin-api')),
 
     path('admin/', admin.site.urls),
     re_path(r'^health/?$', health_check, name='health_root'),

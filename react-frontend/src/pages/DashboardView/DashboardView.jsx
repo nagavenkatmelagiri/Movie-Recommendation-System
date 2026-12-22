@@ -75,7 +75,7 @@ export default function DashboardView({ userId, onWatchlistAdded }) {
 
   const renderMovieCard = (movie, matchBadge = null) => {
     const fallback = getFallbackPoster(movie.title, movie.genres || movie.genre, movie.movieId);
-    const posterUrl = movie.posterUrl || getVerifiedPosterUrl(movie.title);
+    const posterUrl = movie.posterUrl || getVerifiedPosterUrl(movie.title, movie.releaseYear);
 
     return (
       <div key={movie.movieId} className="cinematic-poster-card" onClick={() => setSelectedMovie(movie)}>
@@ -144,11 +144,9 @@ export default function DashboardView({ userId, onWatchlistAdded }) {
                 {heroRatingLabel !== "Not rated" ? " / 5.0" : ""}
               </span>
             </div>
-            <p className="hero-overview">
-              {heroMeta.overview ||
-                heroMovie.overview ||
-                "An outstanding movie pick selected for you based on your watching preferences and catalog ratings."}
-            </p>
+            {(heroMovie.overview || heroMeta.overview) && (
+              <p className="hero-overview">{heroMovie.overview || heroMeta.overview}</p>
+            )}
             <div className="hero-btn-group">
               <button className="primary-glow-btn" onClick={() => setSelectedMovie(heroMovie)}>
                 🍿 View Movie Details

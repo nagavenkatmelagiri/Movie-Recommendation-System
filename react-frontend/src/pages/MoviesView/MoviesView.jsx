@@ -193,7 +193,7 @@ export default function MoviesView({
         <div className="movie-grid-container">
           {filteredMovies.map((movie) => {
             const fallback = getFallbackPoster(movie.title, movie.genres || movie.genre, movie.movieId);
-            const posterUrl = movie.posterUrl || getVerifiedPosterUrl(movie.title);
+            const posterUrl = movie.posterUrl || getVerifiedPosterUrl(movie.title, movie.releaseYear);
 
             return (
               <div

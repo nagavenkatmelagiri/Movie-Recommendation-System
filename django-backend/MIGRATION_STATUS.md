@@ -62,6 +62,7 @@
 ## AUDIT FIXES (December 2026)
 
 [DONE] A3 Privacy: watchlist notes returned only to their owner (not to followers or admins); private notes and public reviews are separate inputs and are saved separately; `/users`, `/follow/friends`, `/follow/followers` and friends' ratings return only `userId` and `name` for other people
+[DONE] A4 Honest information: unrated movies report `0.0` ("Not rated"); posters and trailers need an exact title and year match, with no fallback trailer; `GET /admin/health` runs real checks; removed "Active now" and invented overviews
 
 ## NOT YET MIGRATED
 

@@ -70,7 +70,7 @@ export default function MovieDetailModal({
   if (!movie) return null;
 
   const fallback = getFallbackPoster(movie.title, movie.genres || movie.genre, movie.movieId);
-  const posterImg = meta.posterUrl || getVerifiedPosterUrl(movie.title);
+  const posterImg = movie.posterUrl || meta.posterUrl || getVerifiedPosterUrl(movie.title, movie.releaseYear);
   const displayGenres = Array.isArray(movie.genres)
     ? movie.genres
     : typeof movie.genre === "string"
@@ -85,6 +85,10 @@ export default function MovieDetailModal({
     markEdited("status");
     setSelectedStatus(e.target.value);
   };
+
+  const trailerSearchUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(
+    `${movie.title} ${movie.releaseYear || ""} official trailer`
+  )}`;
 
   const handleSaveToWatchlist = async () => {
     const movieId = Number(movie?.movieId);
@@ -138,12 +142,24 @@ export default function MovieDetailModal({
           <div className="modal-banner-overlay">
             <div className="banner-top-tags">
               <span className="badge badge-accent">Movie Spotlight</span>
-              <button
-                className={`trailer-play-btn ${showTrailer ? "active" : ""}`}
-                onClick={() => setShowTrailer(!showTrailer)}
-              >
-                {showTrailer ? "✕ Hide Trailer" : "▶ Watch Official Trailer"}
-              </button>
+              {meta.embedTrailerUrl ? (
+                <button
+                  className={`trailer-play-btn ${showTrailer ? "active" : ""}`}
+                  onClick={() => setShowTrailer(!showTrailer)}
+                >
+                  {showTrailer ? "✕ Hide Trailer" : "▶ Watch Trailer"}
+                </button>
+              ) : (
+                <a
+                  className="trailer-play-btn"
+                  href={trailerSearchUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ textDecoration: "none" }}
+                >
+                  🔎 Search YouTube for a trailer
+                </a>
+              )}
             </div>
 
             <h2 className="modal-title">{movie.title}</h2>
@@ -166,13 +182,13 @@ export default function MovieDetailModal({
         </div>
 
         {/* Embedded YouTube Player Drawer */}
-        {showTrailer && (
+        {showTrailer && meta.embedTrailerUrl && (
           <div className="trailer-player-container">
             <div className="trailer-header-bar">
-              <span>🎬 HD Official Trailer: <strong>{movie.title}</strong></span>
+              <span>🎬 Trailer: <strong>{movie.title}</strong></span>
               <div className="trailer-header-actions" style={{ display: "flex", gap: "10px", alignItems: "center" }}>
                 <a
-                  href={`https://www.youtube.com/results?search_query=${encodeURIComponent(movie.title + " " + (movie.releaseYear || "") + " official trailer")}`}
+                  href={trailerSearchUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="yt-direct-link-btn"
@@ -188,7 +204,7 @@ export default function MovieDetailModal({
                     transition: "all 0.2s ease"
                   }}
                 >
-                  ↗ Watch on YouTube
+                  ↗ Search on YouTube
                 </a>
                 <button className="close-trailer-small-btn" onClick={() => setShowTrailer(false)}>
                   ✕ Close Trailer
@@ -198,7 +214,7 @@ export default function MovieDetailModal({
             <div className="trailer-responsive-iframe-box">
               <iframe
                 src={meta.embedTrailerUrl}
-                title={`${movie.title} Official Trailer`}
+                title={`${movie.title} trailer`}
                 frameBorder="0"
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                 allowFullScreen
@@ -228,10 +244,7 @@ export default function MovieDetailModal({
           <div className="modal-info-col">
             <h3>Overview</h3>
             <p className="modal-overview">
-              {meta.overview ||
-                `An engaging ${displayGenres.join(", ")} film released in ${
-                  movie.releaseYear || "recent years"
-                }. Enjoy this great story and rate it to unlock even better movie suggestions tailored to your taste.`}
+              {movie.overview || meta.overview || "No overview is available for this movie."}
             </p>
 
             <div className="modal-divider"></div>

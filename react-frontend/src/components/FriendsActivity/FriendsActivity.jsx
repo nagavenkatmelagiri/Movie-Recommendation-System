@@ -251,7 +251,7 @@ export default function FriendsActivity({ userId }) {
             </button>
           </div>
 
-          {/* Stories / Online Friends Row */}
+          {/* People you follow */}
           <div className="ig-stories-strip">
             <div className="ig-story-item active-user">
               <div className="ig-story-ring-gradient">
@@ -320,15 +320,13 @@ export default function FriendsActivity({ userId }) {
                       <div className="ig-thread-avatar">
                         {friend.name ? friend.name.charAt(0).toUpperCase() : "👤"}
                       </div>
-                      <span className="ig-online-badge" />
                     </div>
                     <div className="ig-thread-info">
                       <div className="ig-thread-top">
                         <span className="ig-thread-name">{friend.name || `User #${friend.userId}`}</span>
-                        <span className="ig-thread-time">Active now</span>
                       </div>
                       <div className="ig-thread-snippet">
-                        <span>Tap to chat & share movies • Active now</span>
+                        <span>Tap to chat & share movies</span>
                       </div>
                     </div>
                   </div>
@@ -353,7 +351,7 @@ export default function FriendsActivity({ userId }) {
                       </div>
                       <div className="ig-header-meta">
                         <h4>{selectedFriend.name}</h4>
-                        <span className="ig-status-text">Active now • MovieZone</span>
+                        <span className="ig-status-text">MovieZone member</span>
                       </div>
                     </div>
 
@@ -406,7 +404,7 @@ export default function FriendsActivity({ userId }) {
                           @{selectedFriend.name?.toLowerCase().replace(/\s+/g, "_") || `user_${selectedFriend.userId}`} • MovieZone Cinema
                         </p>
                         <p className="ig-intro-bio">
-                          Cinema Enthusiast • {friendWatchlist.length} movies in watchlist
+                          {friendWatchlist.length} movies in watchlist
                         </p>
                         <div className="ig-intro-btn-row">
                           <button
@@ -465,7 +463,7 @@ export default function FriendsActivity({ userId }) {
                                             })
                                           }
                                         >
-                                          ▶ Watch Trailer
+                                          🎬 View Movie
                                         </button>
                                         <button
                                           className="ig-post-btn-save"

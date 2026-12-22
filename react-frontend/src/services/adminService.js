@@ -5,6 +5,11 @@ export async function getAdminStats() {
   return res.data;
 }
 
+export async function getAdminHealth() {
+  const res = await api.get("/admin/health");
+  return res.data;
+}
+
 export async function getAdminUsers() {
   const res = await api.get("/admin/users");
   return Array.isArray(res.data) ? res.data : [];

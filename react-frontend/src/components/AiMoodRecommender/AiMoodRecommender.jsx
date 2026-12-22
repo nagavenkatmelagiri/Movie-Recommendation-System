@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { getVerifiedPosterUrl, getFallbackPoster } from "../../services/tmdbService";
 import { extractApiErrorMessage } from "../../services/apiConfig";
+import { formatMatchBadge } from "../../services/displayHelpers";
 import { getAiRecommendations } from "../../services/recommendationService";
 
 const MOOD_PRESETS = [
@@ -90,7 +91,7 @@ export default function AiMoodRecommender({ onSelectMovie, onAiResults }) {
           </h3>
           <div className="ai-results-grid">
             {aiMatches.map((movie) => {
-              const posterUrl = getVerifiedPosterUrl(movie.title);
+              const posterUrl = movie.posterUrl || getVerifiedPosterUrl(movie.title, movie.releaseYear);
               const fallback = getFallbackPoster(movie.title, movie.genres || movie.genre, movie.movieId);
 
               return (
@@ -107,7 +108,7 @@ export default function AiMoodRecommender({ onSelectMovie, onAiResults }) {
                         : fallback.gradient,
                     }}
                   >
-                    <div className="ai-match-badge">{movie.matchScore ?? 0}% Match</div>
+                    <div className="ai-match-badge">{formatMatchBadge(movie)}</div>
                     {!posterUrl && (
                       <div className="ai-fallback-content">
                         <span className="fallback-tag">{fallback.genreTag}</span>
@@ -121,7 +122,7 @@ export default function AiMoodRecommender({ onSelectMovie, onAiResults }) {
                     <p className="ai-card-genre">
                       {Array.isArray(movie.genres) ? movie.genres.join(" • ") : movie.genre || "Cinema"}
                     </p>
-                    <div className="ai-rationale-pill">💡 {movie.rationale || "Matches your movie vibe"}</div>
+                    {movie.rationale && <div className="ai-rationale-pill">💡 {movie.rationale}</div>}
                   </div>
                 </div>
               );

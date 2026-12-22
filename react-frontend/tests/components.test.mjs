@@ -44,3 +44,87 @@ test("A3: the movie dialog keeps private notes and the public review in separate
   assert.match(html, /only you can see these/);
   assert.match(html, /your followers can read this/);
 });
+
+test("A4: posters and trailers are shown only for the exact film and year", async () => {
+  const tmdb = await vite.ssrLoadModule("/src/services/tmdbService.js");
+  const { getVerifiedPosterUrl: poster, getVerifiedTrailerUrl: trailer } = tmdb;
+
+  // Exact films still work, including MovieLens-style titles
+  assert.match(trailer("Matrix, The (1999)", 1999), /vKQi3bBA1y8/);
+  assert.match(trailer("The Matrix", 1999), /vKQi3bBA1y8/);
+  assert.ok(poster("Godfather, The (1972)"));
+
+  // Partial titles, other films with the same name, unknown years and unknown films get nothing
+  for (const [title, year] of [
+    ["Go (1999)", 1999],
+    ["Pi (1998)", 1998],
+    ["Toy Story 2 (1999)", 1999],
+    ["Titanic (1953)", 1953],
+    ["Avengers, The (1998)", 1998],
+    ["Schindler's List (1993)", 1993],
+    ["Good Will Hunting (1997)", 1997],
+    ["The Matrix", undefined],
+    ["constructor", 1999],
+    ["", 1999],
+  ]) {
+    assert.equal(poster(title, year), null, `poster for ${title}`);
+    assert.equal(trailer(title, year), null, `trailer for ${title}`);
+  }
+  // These two stored IDs were for other videos
+  assert.equal(trailer("Avatar", 2009), null);
+  assert.equal(trailer("Titanic (1997)", 1997), null);
+
+  const meta = await tmdb.fetchMovieMetadata("Heat (1995)", 1995, 6);
+  assert.deepEqual(meta, { posterUrl: null, backdropUrl: null, overview: null, embedTrailerUrl: null });
+});
+
+test("A4: a TMDB search result is used only when title and year both match", async () => {
+  const { pickTmdbMatch } = await vite.ssrLoadModule("/src/services/tmdbService.js");
+  const results = [
+    { id: 1, title: "Goodfellas", release_date: "1990-09-12" },
+    { id: 2, title: "Go", release_date: "2007-01-01" },
+    { id: 3, title: "Go", release_date: "1999-04-09" },
+  ];
+  assert.equal(pickTmdbMatch(results, "Go (1999)", 1999).id, 3);
+  assert.equal(pickTmdbMatch(results.slice(0, 2), "Go (1999)", 1999), null);
+  assert.equal(pickTmdbMatch(undefined, "Go", 1999), null);
+});
+
+test("A4: the movie dialog says when it has no rating, overview or trailer", async () => {
+  const base = { movieId: 5, title: "Heat (1995)", releaseYear: 1995, genre: "Crime", averageRating: 0 };
+  const html = await render(MODAL, { movie: base, userId: 1, onClose() {} });
+  assert.match(html, /Not rated/);
+  assert.match(html, /No overview is available for this movie\./);
+  assert.match(html, /Search YouTube for a trailer/);
+  assert.doesNotMatch(html, /Watch Trailer|<iframe|<img|An engaging/);
+
+  const real = await render(MODAL, { movie: { ...base, overview: "A real synopsis." }, userId: 1, onClose() {} });
+  assert.match(real, /A real synopsis\./);
+});
+
+test("A4: the admin health cards show only what the server reported", async () => {
+  const { HealthCards } = await vite.ssrLoadModule("/src/pages/AdminView/SystemHealth.jsx");
+  const show = (health) => renderToStaticMarkup(React.createElement(HealthCards, { health }));
+
+  const down = show({
+    api: { status: "ok", version: "6.1.4" },
+    database: { status: "ok", engine: "PostgreSQL", version: "16.2" },
+    mlService: { status: "unreachable" },
+  });
+  assert.match(down, /Django API 6\.1\.4/);
+  assert.match(down, /PostgreSQL 16\.2/);
+  assert.match(down, /UNREACHABLE/);
+  assert.match(down, new RegExp(`React ${React.version.replaceAll(".", "\\.")} Frontend`));
+  assert.doesNotMatch(down, /ACTIVE|Nginx|READY/);
+
+  const unchecked = show(null);
+  assert.equal(unchecked.match(/UNKNOWN/g).length, 3);
+});
+
+test("A4: no invented ratings, presence or synopsis remain in the views", async () => {
+  const { readFileSync } = await import("node:fs");
+  const read = (file) => readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8");
+  assert.equal(read("pages/WatchlistView/WatchlistView.jsx").includes("3.8"), false);
+  assert.equal(read("components/FriendsActivity/FriendsActivity.jsx").includes("Active now"), false);
+  assert.equal(read("pages/DashboardView/DashboardView.jsx").includes("An outstanding movie pick"), false);
+});

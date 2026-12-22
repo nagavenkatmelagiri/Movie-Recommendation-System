@@ -60,6 +60,27 @@ def _get_config() -> tuple[str, str, float]:
     return base_url, api_key, timeout
 
 
+def check_ml_service_health(timeout: float = 3.0) -> str:
+    """
+    Ask the FastAPI service for its real state. Returns one of:
+    'ready', 'model_not_loaded', 'unreachable', 'not_configured' or 'unknown'
+    (it answered, but not in a way we recognise).
+    """
+    try:
+        base_url, _, _ = _get_config()
+    except MLServiceConfigError:
+        return 'not_configured'
+
+    try:
+        with urllib.request.urlopen(f'{base_url}/ready', timeout=timeout) as resp:
+            return 'ready' if resp.status == 200 else 'unknown'
+    except urllib.error.HTTPError as exc:
+        # /ready answers 503 while the service runs without a loaded model.
+        return 'model_not_loaded' if exc.code == 503 else 'unknown'
+    except OSError:
+        return 'unreachable'
+
+
 def _validate_ml_items(payload: Any) -> list[dict[str, Any]]:
     if isinstance(payload, dict) and 'recommendations' in payload:
         payload = payload['recommendations']

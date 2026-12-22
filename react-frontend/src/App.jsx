@@ -6,6 +6,8 @@ import DashboardView from "./pages/DashboardView/DashboardView.jsx";
 import FriendsActivity from "./components/FriendsActivity/FriendsActivity.jsx";
 import Home from "./pages/Home/Home.jsx";
 import MoviesView from "./pages/MoviesView/MoviesView.jsx";
+import ServerWakeNotice from "./components/Common/ServerWakeNotice.jsx";
+import SiteCredits from "./components/Common/SiteCredits.jsx";
 import NavBar from "./components/NavBar/NavBar.jsx";
 import WatchlistView from "./pages/WatchlistView/WatchlistView.jsx";
 import { extractApiErrorMessage, registerAuthHandlers } from "./services/apiConfig";
@@ -309,7 +311,9 @@ function AppContent() {
 function App() {
   return (
     <BrowserRouter>
+      <ServerWakeNotice />
       <AppContent />
+      <SiteCredits />
     </BrowserRouter>
   );
 }

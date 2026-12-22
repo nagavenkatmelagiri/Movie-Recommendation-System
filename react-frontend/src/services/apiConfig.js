@@ -5,12 +5,24 @@ import {
   getRefreshToken,
   updateAccessToken,
 } from "./authStorage.js";
+import { currentWait, waitForServer } from "./serverWake.js";
 
 // Vite fills in import.meta.env; plain Node, which runs the tests, has none.
 const env = import.meta.env || {};
 // localhost is for development only: vite.config.mjs stops a production build without the variable.
 const rawBaseUrl = env.VITE_API_BASE_URL || "http://localhost:8000";
 export const API_BASE_URL = String(rawBaseUrl).replace(/\/+$/, "");
+
+// Set on free hosting, where Django sleeps when nobody uses it
+const API_SLEEPS = env.VITE_API_SLEEPS === "true";
+
+async function serverAnswers() {
+  const res = await fetch(`${API_BASE_URL}/health`, { cache: "no-store", signal: AbortSignal.timeout(90000) });
+  return res.ok && (await res.json()).status === "ok";
+}
+
+/** Waits until Django answers. Returns at once if this site does not run on free hosting. */
+export const wakeServer = () => (API_SLEEPS ? waitForServer(serverAnswers) : Promise.resolve(true));
 
 export const api = axios.create({
   baseURL: API_BASE_URL,
@@ -41,7 +53,8 @@ function isNoRefreshUrl(url = "") {
 }
 
 api.interceptors.request.use(
-  (config) => {
+  async (config) => {
+    await currentWait();
     const token = getAccessToken();
     if (token && !config._skipAuth) {
       config.headers = config.headers || {};
@@ -57,6 +70,15 @@ api.interceptors.response.use(
   async (error) => {
     const originalRequest = error?.config;
     const status = error?.response?.status;
+
+    // No answer probably means that Django fell asleep. Repeating is only safe for reading.
+    // Django's own errors, such as "recommendations are warming up", have a detail text.
+    const noAnswer = !status || ([502, 503, 504].includes(status) && !error.response.data?.detail);
+    if (API_SLEEPS && noAnswer && originalRequest && !originalRequest._afterWake) {
+      const isRead = (originalRequest.method || "get").toLowerCase() === "get";
+      const awake = wakeServer();
+      if (isRead && (await awake)) return api({ ...originalRequest, _afterWake: true });
+    }
 
     if (
       !originalRequest ||

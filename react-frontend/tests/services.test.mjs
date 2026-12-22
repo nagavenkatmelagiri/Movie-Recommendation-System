@@ -649,3 +649,33 @@ test("E: a busy or unreachable server does not log the user out when the token i
     }
   }
 });
+
+test("F: waiting for a sleeping server is shared, explained and ends", async () => {
+  const { currentWait, isNoticeVisible, onNoticeChange, waitForServer } = await import("../src/services/serverWake.js");
+  const seen = [];
+  const stop = onNoticeChange(() => seen.push(isNoticeVisible()));
+  const times = { retryMs: 5, giveUpMs: 2000, noticeMs: 10 };
+  let calls = 0;
+  const wakesOnThirdCall = async () => {
+    calls += 1;
+    if (calls === 1) throw new Error("no answer");
+    if (calls === 2) await new Promise((resolve) => setTimeout(resolve, 40));
+    return calls >= 3;
+  };
+  const first = waitForServer(wakesOnThirdCall, times);
+  assert.equal(waitForServer(wakesOnThirdCall, times), first);
+  assert.equal(await first, true);
+  assert.equal(calls, 3);
+  assert.deepEqual(seen, [true, false]);
+  assert.equal(currentWait(), null);
+
+  assert.equal(await waitForServer(async () => false, { ...times, giveUpMs: 20 }), false);
+  stop();
+});
+
+test("F: the static site on Render sends the same security policy as nginx", async () => {
+  const { readFileSync } = await import("node:fs");
+  const read = (file) => readFileSync(new URL(`../../${file}`, import.meta.url), "utf8");
+  const policy = read("react-frontend/nginx.conf").match(/Content-Security-Policy "([^"]+)"/)[1];
+  assert.ok(read("render.yaml").includes(policy.replace("${API_ORIGIN}", "https://*.onrender.com")));
+});

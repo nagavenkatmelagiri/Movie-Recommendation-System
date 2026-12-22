@@ -3387,6 +3387,27 @@ body {
   color: var(--text-muted);
 }
 
+.server-wake-notice {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 5000;
+  padding: 12px 16px;
+  text-align: center;
+  color: #fff;
+  background: #6d28d9;
+}
+
+.site-credits {
+  padding: 20px 16px;
+  text-align: center;
+  font-size: 0.8rem;
+  color: #94a3b8;
+}
+
+.site-credits a {
+  color: inherit;
+}
+
 .watchlist-access {
   margin: 12px 0;
 }

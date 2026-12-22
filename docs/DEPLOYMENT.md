@@ -1,0 +1,141 @@
+# Putting the site online for free
+
+This guide uses only free plans and needs no payment card. **Never add a card at Render or Neon**:
+without one, neither can charge you. If you reach a free limit, the site pauses instead.
+
+| Part | Where | Free limits (read on 22 December 2026) |
+|---|---|---|
+| Website | Render static site | Shares the monthly bandwidth |
+| Django | Render web service | 512 MB of memory; sleeps after 15 minutes without visitors |
+| Recommendations | Render web service | The same |
+| Database | Neon Postgres | 1 GB; 100 compute hours a month; sleeps after 5 minutes |
+
+The two Render web services share 750 running hours a month and there are 500 build minutes.
+
+**What visitors notice:** after a quiet period, the first visit takes a minute or two, and the site says
+that the server is waking up. Recommendations can take a little longer and say "warming up". Don't use
+a service that keeps the site awake: both services would then use up the 750 hours in about 15 days.
+
+## Before you start: the MovieLens licence
+
+The site shows the MovieLens film list and builds recommendations from its ratings. The licence, in
+the dataset's README, allows use "for any research purposes" and says:
+
+> The user may not redistribute the data without separate permission.
+
+It also forbids commercial use without permission. It doesn't say whether a public student demo counts
+as research, or whether showing the film titles and genres counts as redistribution. **Ask GroupLens
+first**, at the address in that README (`grouplens-info@cs.umn.edu`). For example:
+
+> Hello, I'm a student building a free, non-commercial movie recommendation website as a project. It
+> uses MovieLens 1M: the site shows film titles and genres, and the server uses the ratings to calculate
+> recommendations. The data files can't be downloaded from it, and the site credits GroupLens. Is this
+> allowed under the licence?
+
+What this project does about it: the files are not in the repository. The hosted build downloads
+them from GroupLens and checks that they are the expected files. Render keeps built images in a
+private registry. No page or address serves the files. Every page credits GroupLens. Don't add
+advertising or payments.
+
+## 1. Put this version on GitHub
+
+Render reads `render.yaml` from GitHub, so the branch with these files must be merged into `main` and
+pushed first.
+
+## 2. Create the database (Neon)
+
+1. Go to https://neon.com and sign up. Choose the **Free** plan.
+2. Create a project named `moviezone`. For the region, choose **AWS Asia Pacific (Singapore)**, which is
+   near the Render services. (To use another region, change both `region:` lines in `render.yaml`
+   before step 3. A region can't be changed later.)
+3. Open the settings of the project's compute and set the maximum size to **0.25 CU**, so that the
+   monthly hours last longest.
+4. Click **Connect**, turn **Connection pooling** off, and copy the connection string. It starts with
+   `postgresql://`. It contains the database password: don't share it or save it in the project.
+
+## 3. Create the services (Render)
+
+1. Go to https://render.com and sign up with GitHub. Stay on the free **Hobby** plan and don't add a card.
+   If Render asks for one, stop: something other than a free plan is selected.
+2. Click **New > Blueprint** and connect the `Movie-Recommendation-System` repository, branch `main`.
+3. Render lists three services: `moviezone-ml`, `moviezone-api` and `moviezone-web`. Check that both
+   web services say **Free**.
+4. When asked for `DATABASE_URL`, paste the connection string from Neon. Render fills in the other values.
+5. Click **Deploy Blueprint**. The first build takes several minutes.
+
+The first start of `moviezone-api` creates the tables and imports 3,883 movies. Its log says
+`created 3883`.
+
+## 4. Make yourself an admin
+
+1. Open the address of `moviezone-web` and register with your email address.
+2. In Neon, open the **SQL Editor** and run this with your address:
+
+   ```sql
+   UPDATE accounts_user SET role = 'ADMIN', is_staff = true, is_superuser = true
+   WHERE email = 'you@example.com';
+   ```
+
+   It must report one changed row. If not, check the address; it is stored in lower case.
+3. Log out of the site and in again.
+
+## 5. Check that it works
+
+1. `https://<address of moviezone-api>/health` shows `{"status": "ok"}`.
+2. `https://<address of moviezone-ml>/docs` shows "Not Found", and `/ready` asks for a key.
+3. On the site: log in, search for "Matrix", rate three films, and open the dashboard. If it says
+   "warming up", wait a minute and try again.
+4. Reload on the Movies page. It must not show "Not Found".
+5. Open a second tab after 20 quiet minutes. It should say that the server is waking up, then work.
+
+### If something is wrong
+
+| What you see | What to do |
+|---|---|
+| Every page says the server is waking up for minutes | Open the log of `moviezone-api`. A wrong `DATABASE_URL` is the most likely cause |
+| The website can't reach Django, although `/health` works | Compare the values below, correct them, and redeploy that service |
+| "Too many requests" when you log in once | See "Rate limits" below |
+| No movies | The download from GroupLens failed. Use **Manual Deploy > Restart service** on `moviezone-api` |
+
+These values must hold the addresses that Render shows for your services, without a `/` at the end:
+
+| Service | Name | Value |
+|---|---|---|
+| moviezone-web | `VITE_API_BASE_URL` | Address of moviezone-api, with `https://` |
+| moviezone-api | `ALLOWED_HOSTS` | Address of moviezone-api, without `https://` |
+| moviezone-api | `CSRF_TRUSTED_ORIGINS` | Address of moviezone-api, with `https://` |
+| moviezone-api | `CORS_ALLOWED_ORIGINS` | Address of moviezone-web, with `https://` |
+| moviezone-api | `ML_SERVICE_BASE_URL` | Address of moviezone-ml, with `https://` |
+| moviezone-api | `ML_SERVICE_API_KEY` | The same value as in moviezone-ml |
+
+**Rate limits.** `TRUSTED_PROXIES` is 1. Render doesn't document how many proxies it adds to the
+forwarded address, so several visitors may share one login limit. That is safe, only stricter. Don't
+raise the number without checking: if it is too high, visitors can avoid the limits.
+
+**A tighter security policy (optional).** In `render.yaml`, replace `https://*.onrender.com` with the
+exact address of `moviezone-api`, then sync the Blueprint.
+
+## Updating, stopping and removing
+
+- **Update:** nothing deploys by itself. After pushing to `main`, click **Manual Deploy** on the service.
+- **Go back:** in the service's list of deploys, choose an earlier one and click **Rollback**. The
+  database isn't rolled back.
+- **Pause:** click **Suspend** in the settings of a service.
+- **Remove everything:** in Render, delete the Blueprint first, because it would otherwise recreate the
+  services, then the three services. In Neon, delete the project. That deletes all accounts and
+  ratings for good.
+- **Back up:** the free plan has no long-term backups. Run `pg_dump` from your computer from time to
+  time, and keep the file outside the project.
+- **Usage:** Render shows it under **Billing > Monthly Included Usage**, Neon on the project's page.
+
+## Sources
+
+Read on 22 December 2026. Free plans change, so check them again before you start.
+
+- https://render.com/docs/free and https://render.com/docs/blueprint-spec
+- https://render.com/docs/infrastructure-as-code and https://render.com/docs/docker
+- https://render.com/docs/environment-variables and https://render.com/docs/health-checks
+- https://render.com/docs/static-site-headers and https://render.com/docs/redirects-rewrites
+- https://render.com/docs/build-pipeline
+- https://neon.com/docs/introduction/plans and https://neon.com/docs/connect/connection-pooling
+- https://grouplens.org/datasets/movielens/1m/ and the README inside the archive

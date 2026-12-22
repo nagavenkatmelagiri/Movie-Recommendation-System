@@ -111,6 +111,10 @@ service are not published at all. Migrations run each time Django starts.
 This Compose setup has its own database, separate from the one you use in development. If ports
 8000 or 5173 are taken, see the end of `.env.example`.
 
+### Free hosting
+
+[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) explains step by step how to put the site online on free plans.
+
 ### On a server
 
 - Put a proxy that handles HTTPS in front of the website and Django, and use the second group of
@@ -146,7 +150,7 @@ GroupLens Research at the University of Minnesota. They do not endorse this proj
 
 - Research use only. Commercial or revenue-bearing use needs permission from GroupLens.
 - Do not redistribute the data without permission. Never commit the files, put them in an image or
-  serve them.
+  serve them. Free hosting builds an image that contains them, so that image must stay private.
 - Acknowledge the dataset in any publication that uses it:
 
 > F. Maxwell Harper and Joseph A. Konstan. 2015. The MovieLens Datasets: History and Context.

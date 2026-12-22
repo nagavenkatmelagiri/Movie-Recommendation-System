@@ -13,12 +13,13 @@ Django reads `django-backend/.env`. Copy `.env.example` to start.
 | Variable | Meaning |
 |---|---|
 | `DATABASE_URL` | `postgres://user:password@localhost:5432/database`. Required |
-| `DJANGO_SECRET_KEY` | Random secret of at least 50 characters. Required |
+| `DJANGO_SECRET_KEY` | Random secret of at least 43 characters. Required |
 | `DEBUG` | `True` for development only. Off if missing |
 | `ALLOWED_HOSTS` | Host names of this API, separated by commas. Required when `DEBUG` is off |
 | `CORS_ALLOWED_ORIGINS` | Addresses of the website, separated by commas |
 | `CSRF_TRUSTED_ORIGINS` | Address of this API behind an HTTPS proxy, for the Django admin |
 | `ML_SERVICE_BASE_URL`, `ML_SERVICE_API_KEY`, `ML_SERVICE_TIMEOUT_SECONDS` | The recommendation service |
+| `ML_SERVICE_SLEEPS` | `True` on free hosting: no answer from that service is shown as "warming up" |
 | `HTTPS_ONLY` | HTTPS redirect, HSTS and secure cookies. On unless `DEBUG` is on |
 | `HSTS_SECONDS`, `HSTS_INCLUDE_SUBDOMAINS`, `HSTS_PRELOAD` | HSTS details. One hour, off and off |
 | `TRUSTED_PROXIES` | Number of proxies in front of Django. 0 ignores their headers |
@@ -40,7 +41,7 @@ python manage.py test
 **Importing movies** needs `movies.dat`; see `ml-recommendation/README.md`. Movies are matched on
 `movielens_id`, so the command can be rerun safely. It adds missing movies, fills in an empty genre,
 and never deletes a movie or replaces a value that is already there. A movie an admin deleted is added
-again. Use `--path` if the dataset is in another folder.
+again. Use `--path` if the dataset is in another folder, or `--download` to get it from GroupLens.
 
 **In production**, Gunicorn runs the API with `gunicorn.conf.py` (Linux and macOS only) and
 WhiteNoise serves the files of the Django admin after `python manage.py collectstatic`. The

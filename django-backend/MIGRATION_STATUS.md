@@ -76,7 +76,8 @@
 [DONE] Chat reactions are saved: new table `message_reactions` (migration `chat.0005`), one reaction per person per message
 [DONE] Read status is kept on the server: new table `chat_read_states` (migration `chat.0006`); messages from before the migration count as read
 [DONE] Owners can see who has access to their watchlist and stop sharing it: new table `watchlist_share_withdrawals` (migration `watchlist.0003`)
-[DONE] E Production: environment-driven settings that refuse unsafe values, HTTPS, HSTS, content security policies, console logging, a token refresh limit, Django Dockerfile with Gunicorn and WhiteNoise, corrected `docker-compose.yml` (the images have not been built yet), `VITE_API_BASE_URL` used in the browser, new README files
+[DONE] E Production: environment-driven settings that refuse unsafe values, HTTPS, HSTS, content security policies, console logging, a token refresh limit, Django Dockerfile with Gunicorn and WhiteNoise, corrected `docker-compose.yml`, `VITE_API_BASE_URL` used in the browser, new README files
+[DONE] F Preparation for free hosting: `render.yaml`, `docs/DEPLOYMENT.md`, verified MovieLens download, `ML_SERVICE_SLEEPS` and `VITE_API_SLEEPS` for services that sleep, MovieLens credit on every page; nothing is deployed
 
 ## NOT YET MIGRATED
 

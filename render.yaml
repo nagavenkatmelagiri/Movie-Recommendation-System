@@ -1,0 +1,96 @@
+# Free hosting on Render. Follow docs/DEPLOYMENT.md; the database is a free one at Neon.
+# This file holds no secrets: Render generates two of them and asks you for the database address.
+
+previews:
+  generation: "off"
+
+services:
+  - type: web
+    name: moviezone-ml
+    runtime: docker
+    plan: free
+    region: singapore
+    rootDir: ml-recommendation
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    autoDeployTrigger: "off"
+    healthCheckPath: /health
+    envVars:
+      - key: PORT
+        value: "8001"
+      # Render also gives this to the Dockerfile as a build argument
+      - key: FETCH_MOVIELENS
+        value: "true"
+      - key: ML_SERVICE_API_KEY
+        generateValue: true
+
+  - type: web
+    name: moviezone-api
+    runtime: docker
+    plan: free
+    region: singapore
+    rootDir: django-backend
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    # There is no paid shell or job, so each start updates the database, and the first one also
+    # imports the movies. If GroupLens cannot be reached, the next start tries again.
+    dockerCommand: sh start-free-hosting.sh
+    autoDeployTrigger: "off"
+    healthCheckPath: /health
+    envVars:
+      - key: PORT
+        value: "8000"
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false
+      - key: DEBUG
+        value: "False"
+      - key: HTTPS_ONLY
+        value: "True"
+      # Render's own proxy handles HTTPS
+      - key: TRUSTED_PROXIES
+        value: "1"
+      - key: ALLOWED_HOSTS
+        fromService: { type: web, name: moviezone-api, envVarKey: RENDER_EXTERNAL_HOSTNAME }
+      - key: CSRF_TRUSTED_ORIGINS
+        fromService: { type: web, name: moviezone-api, envVarKey: RENDER_EXTERNAL_URL }
+      - key: CORS_ALLOWED_ORIGINS
+        fromService: { type: web, name: moviezone-web, envVarKey: RENDER_EXTERNAL_URL }
+      - key: ML_SERVICE_BASE_URL
+        fromService: { type: web, name: moviezone-ml, envVarKey: RENDER_EXTERNAL_URL }
+      - key: ML_SERVICE_API_KEY
+        fromService: { type: web, name: moviezone-ml, envVarKey: ML_SERVICE_API_KEY }
+      - key: ML_SERVICE_SLEEPS
+        value: "True"
+
+  - type: web
+    name: moviezone-web
+    runtime: static
+    rootDir: react-frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: ./dist
+    autoDeployTrigger: "off"
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: VITE_API_BASE_URL
+        fromService: { type: web, name: moviezone-api, envVarKey: RENDER_EXTERNAL_URL }
+      - key: VITE_API_SLEEPS
+        value: "true"
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    # The same policy as in react-frontend/nginx.conf. The address of Django is not known here, so
+    # any onrender.com address is allowed; docs/DEPLOYMENT.md shows how to make it exact.
+    headers:
+      - path: /*
+        name: Content-Security-Policy
+        value: "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https://*.onrender.com https://api.themoviedb.org; frame-src https://www.youtube.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin

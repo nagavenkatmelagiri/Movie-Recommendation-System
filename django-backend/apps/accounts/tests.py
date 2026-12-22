@@ -216,7 +216,7 @@ class AuthTests(TestCase):
             'password': 'StrongPass!2026',
         }, format='json')
         self.assertEqual(resp.status_code, 200)
-        self.assertEqual(set(resp.data.keys()), {'token', 'tokenType', 'userId', 'name', 'email', 'role', 'refreshToken'})
+        self.assertEqual(set(resp.data.keys()), {'token', 'tokenType', 'userId', 'name', 'email', 'role', 'picture', 'refreshToken'})
         self.assertEqual(resp.data['tokenType'], 'Bearer')
         self.assertEqual(resp.data['userId'], user.user_id)
         self.assertEqual(resp.data['name'], 'Login User')
@@ -449,7 +449,7 @@ class AuthTests(TestCase):
         # Even if userId query param is passed, /auth/me only returns authenticated request.user
         me_resp = self.client.get(f'/auth/me?userId={user2.user_id}')
         self.assertEqual(me_resp.status_code, 200)
-        self.assertEqual(set(me_resp.data.keys()), {'userId', 'name', 'email', 'role'})
+        self.assertEqual(set(me_resp.data.keys()), {'userId', 'name', 'email', 'role', 'picture'})
         self.assertEqual(me_resp.data['userId'], user1.user_id)
         self.assertEqual(me_resp.data['email'], 'me1@example.com')
         self.assertNotIn('password', me_resp.data)
@@ -552,7 +552,7 @@ class AuthTests(TestCase):
             self.assertIn(u_active.name, names)
             self.assertNotIn('Inactive User', names)
             for row in resp.data:
-                self.assertEqual(set(row.keys()), {'userId', 'name'})
+                self.assertEqual(set(row.keys()), {'userId', 'name', 'picture'})
             self.assertNotIn('@example.com', str(resp.data))
             self.assertNotIn('password', str(resp.data))
             self.assertNotIn('is_superuser', str(resp.data))
@@ -583,7 +583,7 @@ class ProfileTests(TestCase):
         }, format='json')
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.data, {
-            'userId': self.user.pk, 'name': 'New Name', 'email': 'me@example.com', 'role': 'USER',
+            'userId': self.user.pk, 'name': 'New Name', 'email': 'me@example.com', 'role': 'USER', 'picture': None,
         })
         self.user.refresh_from_db()
         self.assertEqual((self.user.name, self.user.email, self.user.role, self.user.is_staff),

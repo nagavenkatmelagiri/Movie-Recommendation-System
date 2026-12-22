@@ -180,6 +180,7 @@ REST_FRAMEWORK = {
         'auth_login': '10/minute',
         'auth_register': '5/minute',
         'auth_password': '5/minute',
+        'profile_picture': '10/minute',
         # A browser tab needs one refresh per 15 minutes, so this leaves room for a shared address
         'auth_refresh': '60/minute',
     },

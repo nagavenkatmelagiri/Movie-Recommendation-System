@@ -258,7 +258,7 @@ class WatchlistAPITests(TestCase):
         self.assertEqual(gone.data, {'stillHasAccess': True})
         self.assertTrue(can_read(viewer))
         me = [p for p in as_user(owner).get('/watchlist/viewers').data if p['userId'] == viewer.user_id]
-        self.assertEqual(me, [{'userId': viewer.user_id, 'name': viewer.name, 'shared': False, 'follows': True}])
+        self.assertEqual(me, [{'userId': viewer.user_id, 'name': viewer.name, 'picture': None, 'shared': False, 'follows': True}])
         Follow.objects.all().delete()
         self.assertFalse(can_read(viewer))
 

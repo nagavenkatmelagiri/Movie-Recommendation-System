@@ -3,7 +3,6 @@ import api, { API_BASE_URL } from "./apiConfig.js";
 import {
   clearAuthSession,
   getRefreshToken,
-  getStoredUser,
   setAuthSession,
   updateAccessToken,
 } from "./authStorage.js";
@@ -31,6 +30,7 @@ export async function loginUser({ email, password }) {
     name: data.name || "",
     email: data.email || email,
     role: data.role || "USER",
+    picture: data.picture || null,
   });
   return data;
 }
@@ -48,9 +48,26 @@ export async function fetchMyActivity() {
 
 export async function updateName(name) {
   const { data } = await api.patch("/auth/me", { name });
-  setAuthSession({ ...getStoredUser(), userId: data.userId, email: data.email, role: data.role, name: data.name });
+  setAuthSession(data);
   return data;
 }
+
+async function changePicture(request) {
+  const { data } = await request;
+  setAuthSession(data);
+  return data;
+}
+
+/** `photo` is a Blob. The server checks it and makes its own small copy. */
+export function savePhoto(photo) {
+  const form = new FormData();
+  form.append("photo", photo, "photo.jpg");
+  return changePicture(api.put("/auth/me/picture", form, { headers: { "Content-Type": "multipart/form-data" }, timeout: 60000 }));
+}
+
+export const saveAvatar = (avatar) => changePicture(api.put("/auth/me/picture", { avatar }));
+
+export const removePicture = () => changePicture(api.delete("/auth/me/picture"));
 
 /** Ends this person's other sessions. This one goes on with the tokens in the answer. */
 export async function changePassword({ currentPassword, newPassword }) {

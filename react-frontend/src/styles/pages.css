@@ -85,6 +85,10 @@
   text-decoration: none;
 }
 
+.navbar-links .avatar {
+  margin-right: var(--s2);
+}
+
 .navbar-links a:hover {
   color: var(--text);
 }
@@ -523,6 +527,105 @@
   text-transform: uppercase;
 }
 
+.profile-card:has(> svg, > img) {
+  padding: 0;
+  overflow: hidden;
+}
+
+/* Choosing a picture */
+.picture-save {
+  position: sticky;
+  bottom: 0;
+  margin-bottom: calc(-1 * var(--s5));
+  padding-block: var(--s3) var(--s5);
+  background: var(--surface);
+}
+
+.picture-dialog {
+  width: min(600px, calc(100vw - 2 * var(--s4)));
+}
+
+.picture-top {
+  display: grid;
+  grid-template-columns: 220px 1fr;
+  gap: var(--s5);
+  align-items: center;
+}
+
+.picture-now {
+  aspect-ratio: 1;
+  width: 100%;
+  font-size: 9rem;
+}
+
+.picture-actions {
+  display: grid;
+  justify-items: start;
+  gap: var(--s3);
+}
+
+.picture-frame {
+  position: relative;
+  overflow: hidden;
+}
+
+.picture-frame canvas {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  cursor: grab;
+  touch-action: none;
+}
+
+.picture-frame canvas:active {
+  cursor: grabbing;
+}
+
+/* Lists show the picture as a circle */
+.picture-frame::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  box-shadow: 0 0 0 200px rgb(0 0 0 / 45%);
+  pointer-events: none;
+}
+
+.picture-crop {
+  display: grid;
+  gap: var(--s3);
+}
+
+.picture-crop input {
+  width: 100%;
+  height: var(--touch);
+  accent-color: var(--accent);
+}
+
+.picture-avatars {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: var(--s3);
+}
+
+.picture-avatars button {
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  aspect-ratio: 1;
+}
+
+.picture-avatars button[aria-pressed="true"] {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.picture-avatars svg {
+  display: block;
+}
+
 .profile-intro {
   align-self: end;
   display: grid;
@@ -691,6 +794,25 @@
   .profile-head {
     grid-template-columns: 112px minmax(0, 1fr);
     gap: var(--s4);
+  }
+
+  .picture-top {
+    grid-template-columns: 1fr;
+  }
+
+  .picture-now,
+  .picture-crop {
+    width: min(220px, 100%);
+    margin-inline: auto;
+  }
+
+  .picture-actions {
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  .picture-avatars {
+    grid-template-columns: repeat(4, 1fr);
   }
 
   .profile-card {

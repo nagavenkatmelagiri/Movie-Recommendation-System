@@ -39,7 +39,7 @@ export function getStoredUser() {
   }
 }
 
-export function setAuthSession({ token, refreshToken, userId, name, email, role }) {
+export function setAuthSession({ token, refreshToken, userId, name, email, role, picture }) {
   const storage = getStorage();
   if (!storage) return;
 
@@ -56,6 +56,7 @@ export function setAuthSession({ token, refreshToken, userId, name, email, role 
       name: name ? String(name) : "",
       email: email ? String(email) : "",
       role: role ? String(role) : "USER",
+      picture: picture || null,
     })
   );
 }

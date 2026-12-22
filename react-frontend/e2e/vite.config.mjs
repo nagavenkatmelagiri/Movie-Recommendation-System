@@ -12,6 +12,6 @@ export default defineConfig({
   root,
   plugins: [react()],
   preview: {
-    headers: { "Content-Security-Policy": policy.replace("${API_ORIGIN}", process.env.VITE_API_BASE_URL) },
+    headers: { "Content-Security-Policy": policy.replaceAll("${API_ORIGIN}", process.env.VITE_API_BASE_URL) },
   },
 });

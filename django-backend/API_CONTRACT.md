@@ -79,6 +79,11 @@ Verified against the Spring Boot source files in `springboot-backend/movie-recom
 - **GET `/auth/me/activity`** & **GET `/api/auth/me/activity/`**
   - **Auth Required:** Yes. Always about the signed-in person; there is no parameter for someone else.
   - **Response (`200 OK`):** `filmsRated`, `reviews`, `watchlist`, `followers`, `following` (counts); `taste` (`averageRating`, `likedCount`, and `topGenres` as `name` and `count` among films rated 4 or 5), or `null` below `tasteNeeds` ratings; `recentlyRated` (up to 6 movies as in the catalog, with `myScore`) and `favorites` (up to 6 from the watchlist).
+- **PUT / DELETE `/auth/me/picture`** & **`/api/auth/me/picture/`**
+  - **Auth Required:** Yes. **PUT request:** either `multipart/form-data` with a JPEG, PNG or WebP file in `photo` (at most 2 MB and 4096 pixels a side; the type is read from the content), or `{"avatar": "popcorn"}` with a name from `apps/accounts/pictures.py`. The server keeps only a square JPEG of 320 pixels without metadata. `DELETE` goes back to the initial.
+  - **Response (`200 OK`):** the profile, as for `GET /auth/me`. **Errors:** `400`, and `429` after 10 changes in a minute.
+- **`picture`** is part of the profile, of every member in `/users`, `/follow/...` and ratings, and of `/admin/users`: `null`, `"avatar:<name>"`, or the address of a photo on this server, such as `"/pictures/<token>.jpg"`.
+- **GET `/pictures/{token}.jpg`** — the photo. No sign-in, because an `<img>` can't send a token; the random address is given only to signed-in members and changes with every photo.
 - **POST `/auth/password`** & **POST `/api/auth/password/`**
   - **Auth Required:** Yes. **Request:** `{"currentPassword": "...", "newPassword": "..."}`
   - **Response (`200 OK`):** `{"token": "...", "tokenType": "Bearer", "refreshToken": "..."}`. All earlier refresh tokens of this person stop working; earlier access tokens end within 15 minutes.
@@ -273,7 +278,7 @@ Verified against the Spring Boot source files in `springboot-backend/movie-recom
   - **Response:** Bare JSON array ordered by `(createdAt DESC, id DESC)`. Optional `?afterId=<messageId>` returns only messages with a higher ID (`400` if it is not a non-negative integer); the chat page polls with it.
 - **PUT / DELETE `/messages/{messageId}/reaction`** & **`/api/messages/...`**
   - **Auth Required:** Yes. Only the sender and the receiver of the message; anyone else gets `404`.
-  - **PUT request:** `{"emoji": "🔥"}`, one of ❤️ 🔥 🍿 👏 😂 (`400` otherwise). Each person has at most one reaction per message, so this replaces an earlier one. **Response (`200`):** `{"messageId", "userId", "emoji"}`. **DELETE** removes one's own reaction (`204`, also if there is none).
+  - **PUT request:** `{"emoji": "🔥"}`, one of the emojis in `apps/chat/emojis.py`, the same as in the website's picker (`400` otherwise). Each person has at most one reaction per message, so this replaces an earlier one. **Response (`200`):** `{"messageId", "userId", "emoji"}`. **DELETE** removes one's own reaction (`204`, also if there is none).
 - **GET `/messages/state`** & **GET `/api/messages/state/`**
   - **Auth Required:** Yes. What can change about messages that were already loaded, for the logged-in user's own conversations: `{"reactions": [{"messageId", "userId", "emoji"}], "readUpTo": {"<contactId>": <messageId>}, "withdrawnShares": [{"ownerId", "viewerId", "messageId"}]}`. `withdrawnShares` says up to which message a shared watchlist link no longer works; only the owner and the viewer get it. `readUpTo` is the last message from each contact that the logged-in user has read. The chat page polls it.
 - **POST `/messages/{messageId}/read`** & **POST `/api/messages/{messageId}/read/`**
@@ -316,7 +321,7 @@ Verified against the Spring Boot source files in `springboot-backend/movie-recom
 ### 1.8 UserController (`/users` and `/api/users`)
 - **GET `/users`** & **GET `/api/users/`** *(Implemented in Phase 6.1)*
   - **Auth Required:** Yes (`IsAuthenticated`, JWT Bearer token required; `401` if unauthenticated).
-  - **Behavior:** Returns active users (`is_active=True`) ordered deterministically by `user_id` as a bare JSON array using `PublicUserSerializer` (`userId`, `name` only). Email addresses and roles are available only to the user themselves (`GET /auth/me`) and to admins (`GET /admin/users`).
+  - **Behavior:** Returns active users (`is_active=True`) ordered deterministically by `user_id` as a bare JSON array using `PublicUserSerializer` (`userId`, `name` and `picture` only). Email addresses and roles are available only to the user themselves (`GET /auth/me`) and to admins (`GET /admin/users`).
   - **Privacy & Deployment Considerations (F4):**
     - `GET /users` requires authentication (`401` for anonymous requests). Any signed-in user can list the names of active users; the endpoint is unpaginated.
     - **Future deployment considerations:** Add pagination, per-user rate limiting, and abuse monitoring before public production exposure.
@@ -331,6 +336,7 @@ Verified against the Spring Boot source files in `springboot-backend/movie-recom
 - **GET `/admin/stats`** & **GET `/api/admin/stats/`** -> `AdminStatsDto` (`totalUsers`, `totalMovies`, `totalRatings`, `totalWatchlistEntries`, `totalMessages`, `systemAverageRating`, `genreDistribution`).
 - **GET `/admin/health`** & **GET `/api/admin/health/`** -> Live checks, run on each request: `{"checkedAt", "api": {"status": "ok", "version"}, "database": {"status": "ok" | "unreachable", "engine", "version"}, "mlService": {"status": "ready" | "model_loading" | "model_not_loaded" | "unreachable" | "not_configured" | "unknown"}}`. Never returns the ML address or key.
 - **PUT `/admin/users/{userId}/role`** & **PUT `/api/admin/users/{userId}/role/`** -> Request JSON body `{"role": "USER" | "ADMIN"}`. Rejects invalid roles (`400`) and prevents demoting the last active `ADMIN` (`400`). Returns safe `UserProfileSerializer` (`200 OK`).
+- **DELETE `/admin/users/{userId}/picture`** & **DELETE `/api/admin/users/{userId}/picture/`** -> Removes someone's picture; returns `UserProfileSerializer` (`200 OK`). Admins can't choose a picture for others.
 - **DELETE `/admin/users/{userId}`** & **DELETE `/api/admin/users/{userId}/`** -> Prevents deleting the last active `ADMIN` (`400`). Deleting a user cascades `Rating`, `Watchlist`, and `Follow` records while preserving `ChatMessage` history (`SET_NULL` on `sender`/`receiver` with `senderName`/`receiverName` snapshots). Returns `204 No Content` (`404` if missing).
 - **POST `/admin/movies`** & **DELETE `/admin/movies/{movieId}`** -> Implemented in Phase 4 (`IsAuthenticated` + `IsAdminRole`).
 - **Operational Safeguard Boundary (F5):**

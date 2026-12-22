@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import { getStoredUser } from "../../services/authStorage";
+import Avatar from "../Common/Avatar";
 import Icon from "../Common/Icon";
 
 const LINKS = [
@@ -11,7 +12,7 @@ const LINKS = [
   ["/profile", "Profile"],
 ];
 
-export default function NavBar({ token, onLogout, role }) {
+export default function NavBar({ token, onLogout, role, me }) {
   const { pathname } = useLocation();
   // Only narrow screens show the menu button; wide screens always show the links
   const [menuOpen, setMenuOpen] = useState(false);
@@ -60,6 +61,7 @@ export default function NavBar({ token, onLogout, role }) {
         >
           {links.map(([to, label]) => (
             <NavLink key={to} to={to}>
+              {to === "/profile" && <Avatar name={me?.name} picture={me?.picture} small />}
               {label}
             </NavLink>
           ))}

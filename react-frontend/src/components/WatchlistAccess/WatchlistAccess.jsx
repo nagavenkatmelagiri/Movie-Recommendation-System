@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { extractApiErrorMessage } from "../../services/apiConfig";
 import { getWatchlistViewers, stopSharingWatchlist } from "../../services/watchlistService";
+import Avatar from "../Common/Avatar";
 import Icon from "../Common/Icon";
 import LoadError from "../Common/LoadError";
 
@@ -62,6 +63,7 @@ export default function WatchlistAccess() {
             <ul>
               {viewers.map((viewer) => (
                 <li key={viewer.userId}>
+                  <Avatar name={viewer.name} picture={viewer.picture} small />
                   <span>
                     <strong>{viewer.name}</strong>{" "}
                     {[viewer.shared && "shared in chat", viewer.follows && "follows you"].filter(Boolean).join(", ")}

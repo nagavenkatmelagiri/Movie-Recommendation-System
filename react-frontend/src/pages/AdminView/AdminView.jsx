@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { extractApiErrorMessage } from "../../services/apiConfig";
+import Avatar from "../../components/Common/Avatar";
 import Dialog, { ConfirmDialog } from "../../components/Common/Dialog";
 import Icon from "../../components/Common/Icon";
 import LoadError from "../../components/Common/LoadError";
@@ -15,6 +16,7 @@ import {
   getAdminStats,
   getAdminUserDetail,
   getAdminUsers,
+  removeAdminUserPicture,
   updateAdminUserRole,
 } from "../../services/adminService";
 
@@ -122,6 +124,17 @@ export default function AdminView() {
       showToast(`User ${targetUser.name} role changed to ${newRole}!`);
     } catch (err) {
       showToast(extractApiErrorMessage(err, "Failed to update user role."));
+    }
+  };
+
+  const handleRemovePicture = async ({ userId, name }) => {
+    try {
+      await removeAdminUserPicture(userId);
+      setUsers((prev) => prev.map((u) => (u.userId === userId ? { ...u, picture: null } : u)));
+      setSelectedUserDetail((prev) => prev && { ...prev, user: { ...prev.user, picture: null } });
+      showToast(`Picture of ${name} removed.`);
+    } catch (err) {
+      showToast(extractApiErrorMessage(err, "The picture could not be removed."));
     }
   };
 
@@ -313,7 +326,10 @@ export default function AdminView() {
                     <tr key={u.userId}>
                       <td className="muted">{u.userId}</td>
                       <td>
-                        <strong>{u.name || "User"}</strong>
+                        <span className="person">
+                          <Avatar name={u.name} picture={u.picture} small />
+                          <strong>{u.name || "User"}</strong>
+                        </span>
                       </td>
                       <td>{u.email}</td>
                       <td className={u.role === "ADMIN" ? "accent" : undefined}>{u.role || "USER"}</td>
@@ -502,13 +518,21 @@ export default function AdminView() {
       {detail && (
         <Dialog labelledBy="user-dialog-title" className="admin-user-modal" onClose={() => setSelectedUserDetail(null)}>
           <div className="dialog-body">
-            <h2 id="user-dialog-title">{detail.user?.name}</h2>
+            <h2 id="user-dialog-title" className="person">
+              <Avatar name={detail.user?.name} picture={detail.user?.picture} />
+              {detail.user?.name}
+            </h2>
             <p className="film-facts">
               <span>{detail.user?.email}</span>
               <span>User {detail.user?.userId}</span>
               <span>{detail.user?.role || "USER"}</span>
               <span>Average rating {detail.averageRating}</span>
             </p>
+            {detail.user?.picture && (
+              <button type="button" className="btn btn-sm btn-danger" onClick={() => handleRemovePicture(detail.user)}>
+                Remove picture
+              </button>
+            )}
             <div className="tabs" role="group" aria-label="User data">
               {[
                 ["RATINGS", `Ratings (${detail.ratings?.length || 0})`],
@@ -559,7 +583,10 @@ export default function AdminView() {
                 empty="Not following anyone."
                 render={(f) => (
                   <>
-                    <strong>{f.name}</strong>
+                    <strong className="person">
+                      <Avatar name={f.name} picture={f.picture} small />
+                      {f.name}
+                    </strong>
                     <span>{f.email}</span>
                   </>
                 )}

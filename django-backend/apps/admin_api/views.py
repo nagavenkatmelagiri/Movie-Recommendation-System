@@ -16,6 +16,7 @@ from rest_framework.views import APIView
 
 from apps.accounts.models import UserRole
 from apps.accounts.permissions import IsAdminRole
+from apps.accounts.pictures import remove_picture
 from apps.accounts.serializers import UserProfileSerializer
 from apps.admin_api.serializers import AdminRoleUpdateSerializer, AdminUserSummarySerializer
 from apps.chat.models import ChatMessage
@@ -202,6 +203,13 @@ class AdminUserDetailView(APIView):
                 raise ValidationError({'detail': 'Cannot delete the last active administrator.'})
             target_user.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class AdminUserPictureView(APIView):
+    permission_classes = (IsAuthenticated, IsAdminRole)
+
+    def delete(self, request, user_id):
+        return Response(UserProfileSerializer(remove_picture(int(user_id))).data, status=status.HTTP_200_OK)
 
 
 class AdminUserRoleUpdateView(APIView):

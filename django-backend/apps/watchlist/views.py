@@ -9,6 +9,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.accounts.serializers import picture_address
 from apps.accounts.models import UserRole
 from apps.movies.models import Movie
 from apps.watchlist.models import Watchlist, WatchlistStatus
@@ -68,6 +69,7 @@ class WatchlistViewersView(APIView):
                 {
                     'userId': person.user_id,
                     'name': person.name or f'User #{person.user_id}',
+                    'picture': picture_address(person.picture),
                     'shared': person.user_id in shared,
                     'follows': person.user_id in followers,
                 }

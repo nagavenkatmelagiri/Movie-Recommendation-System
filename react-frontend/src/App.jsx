@@ -48,6 +48,8 @@ function AppContent() {
   const [userId, setUserId] = useState(initialUser?.userId || "");
   const [authMode, setAuthMode] = useState("login");
   const [name, setName] = useState("");
+  // Name and picture for the menu
+  const [me, setMe] = useState(initialUser);
   const [email, setEmail] = useState(initialUser?.email || "");
   const [role, setRole] = useState(initialUser?.role || "");
   const [password, setPassword] = useState("");
@@ -114,11 +116,13 @@ function AppContent() {
         setUserId(resolvedId);
         setRole(resolvedRole);
         setEmail(resolvedEmail);
+        setMe(me);
         setAuthSession({
           userId: resolvedId,
           name: resolvedName,
           email: resolvedEmail,
           role: resolvedRole,
+          picture: me.picture,
         });
       })
       .catch(() => {
@@ -164,6 +168,7 @@ function AppContent() {
 
       hasVerifiedMe.current = true;
       setToken(data.token);
+      setMe(data);
       setUserId(resolvedId);
       setEmail(loggedEmail);
       setRole(loggedRole);
@@ -216,7 +221,7 @@ function AppContent() {
 
   return (
     <>
-      {!isAuthPage && <NavBar token={token} onLogout={handleLogout} role={role} />}
+      {!isAuthPage && <NavBar token={token} onLogout={handleLogout} role={role} me={me} />}
 
       <Routes>
         <Route
@@ -292,7 +297,7 @@ function AppContent() {
           path="/profile"
           element={
             <ProtectedRoute token={token}>
-              <ProfileView onWatchlistAdded={handleWatchlistAdded} />
+              <ProfileView onWatchlistAdded={handleWatchlistAdded} onProfileChange={setMe} />
             </ProtectedRoute>
           }
         />

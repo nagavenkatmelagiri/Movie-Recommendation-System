@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import React from "react";
@@ -217,6 +218,22 @@ test("D-2: the browser gets VITE_API_BASE_URL, and a production build without it
     if (before === undefined) delete process.env.VITE_API_BASE_URL;
     else process.env.VITE_API_BASE_URL = before;
   }
+});
+
+test("people show their photo, a drawing or their initial", async () => {
+  const AVATAR = "/src/components/Common/Avatar.jsx";
+  assert.match(await render(AVATAR, { name: "élodie" }), />É</);
+  assert.match(await render(AVATAR, { name: "Al", picture: "/pictures/abc.jpg" }), /<img src="http[^"]+\/pictures\/abc\.jpg" alt=""/);
+  assert.match(await render(AVATAR, { name: "Al", picture: "avatar:robot" }), /<svg/);
+  for (const picture of ["avatar:unknown", "avatar:constructor", "https://evil.test/x.jpg", null]) {
+    assert.match(await render(AVATAR, { name: "Al", picture }), />A</);
+  }
+  // The server accepts the same names
+  const { AVATARS } = await vite.ssrLoadModule("/src/components/Common/avatarArt.jsx");
+  const server = fs.readFileSync(new URL("../../django-backend/apps/accounts/pictures.py", import.meta.url), "utf8");
+  const names = [...server.match(/AVATARS = \(([^)]+)\)/)[1].matchAll(/'(\w+)'/g)].map((m) => m[1]);
+  assert.deepEqual(names, Object.keys(AVATARS));
+  for (const name of names) assert.match(await render(AVATAR, { name: "Al", picture: `avatar:${name}` }), /<svg/);
 });
 
 test("the profile shows taste only with enough ratings, and cards show my own stars", async () => {

@@ -25,6 +25,11 @@ export async function updateAdminUserRole(userId, role) {
   return res.data;
 }
 
+export async function removeAdminUserPicture(userId) {
+  const res = await api.delete(`/admin/users/${userId}/picture`);
+  return res.data;
+}
+
 export async function deleteAdminUser(userId) {
   const res = await api.delete(`/admin/users/${userId}`);
   return res.data;

@@ -1,9 +1,11 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { Picture } from "../../components/Common/Avatar";
 import LoadError from "../../components/Common/LoadError";
 import MovieCard from "../../components/Common/MovieCard";
 import PasswordField from "../../components/Common/PasswordField";
 import MovieDetailModal from "../../components/MovieDetailModal/MovieDetailModal";
+import PictureDialog from "../../components/PictureDialog/PictureDialog";
 import { extractApiErrorMessage } from "../../services/apiConfig";
 import { changePassword, fetchCurrentUser, fetchMyActivity, updateName } from "../../services/authService";
 
@@ -227,12 +229,13 @@ function AccountSettings({ profile, onProfile, nameInput }) {
   );
 }
 
-export default function ProfileView({ onWatchlistAdded }) {
+export default function ProfileView({ onWatchlistAdded, onProfileChange }) {
   const [profile, setProfile] = useState(null);
   const [activity, setActivity] = useState(null);
   const [loadError, setLoadError] = useState("");
   const [activityError, setActivityError] = useState("");
   const [selectedMovie, setSelectedMovie] = useState(null);
+  const [pictureOpen, setPictureOpen] = useState(false);
   const nameInput = useRef(null);
 
   const load = () => {
@@ -246,6 +249,10 @@ export default function ProfileView({ onWatchlistAdded }) {
     fetchMyActivity()
       .then(setActivity)
       .catch((err) => setActivityError(extractApiErrorMessage(err, "Your films could not be loaded.")));
+  };
+  const saveProfile = (next) => {
+    setProfile(next);
+    onProfileChange?.(next);
   };
   useEffect(() => {
     load();
@@ -266,21 +273,26 @@ export default function ProfileView({ onWatchlistAdded }) {
     <main className="page profile-page">
       <header className="profile-head">
         <div className="film-art profile-card" data-tone="marigold" data-shape="3" aria-hidden="true">
-          {Array.from(name)[0]}
+          <Picture name={name} picture={profile.picture} />
         </div>
         <div className="profile-intro">
           <p className="kicker">Your profile</p>
           <h1 className={`display profile-name ${name.length > 20 ? "is-long" : ""}`}>{name}</h1>
-          <button
-            type="button"
-            className="btn"
-            onClick={() => {
-              nameInput.current.focus({ preventScroll: true });
-              nameInput.current.scrollIntoView({ block: "center" });
-            }}
-          >
-            Edit profile
-          </button>
+          <div className="button-row">
+            <button type="button" className="btn btn-primary" onClick={() => setPictureOpen(true)}>
+              Change picture
+            </button>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                nameInput.current.focus({ preventScroll: true });
+                nameInput.current.scrollIntoView({ block: "center" });
+              }}
+            >
+              Edit profile
+            </button>
+          </div>
         </div>
         {activity && <Stats activity={activity} />}
       </header>
@@ -321,7 +333,11 @@ export default function ProfileView({ onWatchlistAdded }) {
         </>
       )}
 
-      <AccountSettings profile={profile} onProfile={setProfile} nameInput={nameInput} />
+      <AccountSettings profile={profile} onProfile={saveProfile} nameInput={nameInput} />
+
+      {pictureOpen && (
+        <PictureDialog profile={profile} onProfile={saveProfile} onClose={() => setPictureOpen(false)} />
+      )}
 
       {selectedMovie && (
         <MovieDetailModal

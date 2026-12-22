@@ -1,5 +1,6 @@
 from rest_framework import serializers
 from apps.accounts.models import UserRole
+from apps.accounts.serializers import PictureField
 
 
 class AdminUserSummarySerializer(serializers.Serializer):
@@ -7,6 +8,7 @@ class AdminUserSummarySerializer(serializers.Serializer):
     name = serializers.CharField(read_only=True)
     email = serializers.EmailField(read_only=True)
     role = serializers.CharField(read_only=True)
+    picture = PictureField()
     ratingsCount = serializers.IntegerField(source='ratings_count', read_only=True)
     averageRatingGiven = serializers.SerializerMethodField()
     watchlistCount = serializers.IntegerField(source='watchlist_count', read_only=True)

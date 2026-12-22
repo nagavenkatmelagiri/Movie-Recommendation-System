@@ -3,6 +3,7 @@ from django.urls import path, re_path, include
 from django.http import JsonResponse
 
 from apps.accounts.activity import MyActivityView
+from apps.accounts.pictures import MyPictureView, photo
 from apps.accounts.views import (
     LoginView,
     LogoutView,
@@ -42,6 +43,8 @@ urlpatterns = [
     re_path(r'^auth/logout/?$', LogoutView.as_view(), name='spring_auth_logout'),
     re_path(r'^auth/me/?$', MeView.as_view(), name='spring_auth_me'),
     re_path(r'^auth/me/activity/?$', MyActivityView.as_view(), name='my_activity'),
+    re_path(r'^auth/me/picture/?$', MyPictureView.as_view(), name='my_picture'),
+    re_path(r'^pictures/(?P<token>[\w-]{32})\.jpg$', photo, name='profile_photo'),
     re_path(r'^auth/password/?$', PasswordChangeView.as_view(), name='password_change'),
 
     # Existing Django /api/auth/ Routes
@@ -51,6 +54,7 @@ urlpatterns = [
     re_path(r'^api/auth/logout/?$', LogoutView.as_view(), name='auth_logout'),
     re_path(r'^api/auth/me/?$', MeView.as_view(), name='auth_me'),
     re_path(r'^api/auth/me/activity/?$', MyActivityView.as_view(), name='api_my_activity'),
+    re_path(r'^api/auth/me/picture/?$', MyPictureView.as_view(), name='api_my_picture'),
     re_path(r'^api/auth/password/?$', PasswordChangeView.as_view(), name='api_password_change'),
 
     # Phase 4: Movie APIs (Spring-compatible + /api/ aliases)

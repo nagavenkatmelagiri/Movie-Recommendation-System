@@ -53,6 +53,9 @@ class User(AbstractBaseUser, PermissionsMixin):
         default=UserRole.USER,
     )
 
+    # 'avatar:<name>', 'photo:<token>', or null for the initial. See pictures.py.
+    picture = models.CharField(max_length=50, null=True, blank=True, editable=False)
+
     is_active = models.BooleanField(default=True)
     is_staff = models.BooleanField(default=False)
 
@@ -77,3 +80,13 @@ class User(AbstractBaseUser, PermissionsMixin):
         if self.email:
             self.email = UserManager.normalize_email(self.email)
         super().save(*args, **kwargs)
+
+
+class ProfilePhoto(models.Model):
+    """In a table of its own, so that reading a user never loads the image."""
+    user = models.OneToOneField(User, on_delete=models.CASCADE, primary_key=True, related_name='profile_photo')
+    token = models.CharField(max_length=40, unique=True)
+    image = models.BinaryField()
+
+    class Meta:
+        db_table = 'profile_photos'

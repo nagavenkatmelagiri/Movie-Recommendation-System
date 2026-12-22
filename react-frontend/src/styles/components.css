@@ -357,6 +357,32 @@ button.film-list-open:hover:not(:disabled) strong {
   font-stretch: 80%;
 }
 
+.avatar > svg,
+.avatar > img,
+.profile-card > svg,
+.profile-card > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.avatar {
+  overflow: hidden;
+}
+
+.avatar-small {
+  width: 28px;
+  height: 28px;
+  font-size: var(--text-s);
+}
+
+.person {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+
 .pager {
   display: flex;
   flex-wrap: wrap;

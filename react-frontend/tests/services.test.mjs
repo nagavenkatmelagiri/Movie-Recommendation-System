@@ -677,7 +677,7 @@ test("F: the static site on Render sends the same security policy as nginx", asy
   const { readFileSync } = await import("node:fs");
   const read = (file) => readFileSync(new URL(`../../${file}`, import.meta.url), "utf8");
   const policy = read("react-frontend/nginx.conf").match(/Content-Security-Policy "([^"]+)"/)[1];
-  assert.ok(read("render.yaml").includes(policy.replace("${API_ORIGIN}", "https://*.onrender.com")));
+  assert.ok(read("render.yaml").includes(policy.replaceAll("${API_ORIGIN}", "https://*.onrender.com")));
 });
 
 test("errors without a readable answer are explained in plain words", async () => {

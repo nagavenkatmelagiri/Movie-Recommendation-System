@@ -92,6 +92,7 @@ class LoginSerializer(serializers.Serializer):
             'name': user.name,
             'email': user.email,
             'role': user.role,
+            'picture': picture_address(user.picture),
             'refreshToken': str(refresh),
         }
 
@@ -152,12 +153,27 @@ class LogoutSerializer(serializers.Serializer):
         return attrs
 
 
+def picture_address(picture):
+    """'avatar:popcorn', the address of a photo on this server, or None."""
+    kind, _, name = (picture or '').partition(':')
+    return f'/pictures/{name}.jpg' if kind == 'photo' else picture
+
+
+class PictureField(serializers.CharField):
+    def __init__(self, **kwargs):
+        super().__init__(read_only=True, **kwargs)
+
+    def to_representation(self, value):
+        return picture_address(value)
+
+
 class UserProfileSerializer(serializers.ModelSerializer):
+    picture = PictureField()
     userId = serializers.IntegerField(source='user_id', read_only=True)
 
     class Meta:
         model = User
-        fields = ('userId', 'name', 'email', 'role')
+        fields = ('userId', 'name', 'email', 'role', 'picture')
         read_only_fields = fields
 
 
@@ -202,9 +218,10 @@ class PasswordChangeSerializer(serializers.Serializer):
 
 class PublicUserSerializer(serializers.ModelSerializer):
     """What other users may see about someone: never email or role."""
+    picture = PictureField()
     userId = serializers.IntegerField(source='user_id', read_only=True)
 
     class Meta:
         model = User
-        fields = ('userId', 'name')
+        fields = ('userId', 'name', 'picture')
         read_only_fields = fields

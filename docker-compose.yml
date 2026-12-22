@@ -1,44 +1,88 @@
-version: '3.8'
-
+# Runs the whole site. Copy .env.example to .env and fill it in first; see README.md.
 services:
-  # 1. PostgreSQL Database Service
   postgres:
-    image: postgres:15-alpine
-    container_name: moviezone-postgres
-    restart: always
+    image: postgres:17-alpine
+    restart: unless-stopped
     environment:
-      POSTGRES_DB: movie_recommendation
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-    ports:
-      - "5432:5432"
+      POSTGRES_DB: movie_recommendation_django
+      POSTGRES_USER: moviezone
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set it in .env}
+    # No published port: only the other containers can reach the database
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - db_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d movie_recommendation"]
+      test: ["CMD-SHELL", "pg_isready -U moviezone -d movie_recommendation_django"]
       interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 12
 
-  # 2. Python FastAPI ML Recommendation Service
   ml-service:
-    build:
-      context: ./ml-recommendation
-      dockerfile: Dockerfile
-    container_name: moviezone-ml-service
-    restart: always
-    ports:
-      - "8000:8000"
+    build: ./ml-recommendation
+    restart: unless-stopped
+    environment:
+      ML_SERVICE_API_KEY: ${ML_SERVICE_API_KEY:?Set it in .env}
+      ML_LOAD_ON_STARTUP: "true"
+    # No published port: only Django calls it
+    volumes:
+      - ./ml-recommendation/dataset/ml-1m:/app/dataset/ml-1m:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:8001/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
 
-  # 3. React Vite Web UI (Nginx)
+  django:
+    build: ./django-backend
+    restart: unless-stopped
+    command: sh -c "python manage.py migrate --noinput && exec gunicorn config.wsgi:application"
+    environment:
+      DEBUG: "False"
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Set it in .env}
+      DATABASE_URL: postgres://moviezone:${POSTGRES_PASSWORD}@postgres:5432/movie_recommendation_django
+      # The health check inside the container uses 127.0.0.1
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:?Set it in .env},127.0.0.1
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:?Set it in .env}
+      CSRF_TRUSTED_ORIGINS: ${CSRF_TRUSTED_ORIGINS:-}
+      HTTPS_ONLY: ${HTTPS_ONLY:-True}
+      HSTS_SECONDS: ${HSTS_SECONDS:-3600}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-0}
+      ML_SERVICE_BASE_URL: http://ml-service:8001
+      ML_SERVICE_API_KEY: ${ML_SERVICE_API_KEY}
+    ports:
+      - "127.0.0.1:${API_PORT:-8000}:8000"
+    volumes:
+      # For the import_movielens command
+      - ./ml-recommendation/dataset/ml-1m:/dataset/ml-1m:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      # Not required to be healthy: without it, only recommendations are missing
+      ml-service:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+
   frontend:
     build:
       context: ./react-frontend
-      dockerfile: Dockerfile
-    container_name: moviezone-frontend
-    restart: always
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:?Set it in .env}
+        VITE_TMDB_API_KEY: ${VITE_TMDB_API_KEY:-}
+    restart: unless-stopped
     ports:
-      - "5173:80"
+      - "127.0.0.1:${WEB_PORT:-5173}:80"
+    depends_on:
+      django:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1/"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
 
 volumes:
-  postgres_data:
+  db_data:

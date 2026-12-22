@@ -10,9 +10,12 @@ ENV PYTHONUNBUFFERED=1
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Copy source code and datasets
+# Copy source code. The dataset is mounted, never copied (see .dockerignore)
 COPY . .
 
-EXPOSE 8000
+RUN useradd --system --no-create-home app
+USER app
 
-CMD ["python", "-m", "uvicorn", "api.app:app", "--host", "0.0.0.0", "--port", "8000"]
+EXPOSE 8001
+
+CMD ["python", "-m", "uvicorn", "api.app:app", "--host", "0.0.0.0", "--port", "8001"]

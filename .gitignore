@@ -26,6 +26,10 @@ ml-recommendation/**/*.onnx
 ml-recommendation/**/*.safetensors
 ml-recommendation/**/*.bin
 
+# Collected static files and database dumps
+django-backend/staticfiles/
+*.dump
+
 # Python artifacts
 __pycache__/
 *.py[cod]

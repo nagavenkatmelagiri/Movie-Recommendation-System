@@ -126,7 +126,7 @@ Verified against the Spring Boot source files in `springboot-backend/movie-recom
   - **Rating Aggregation:** Computed in a single SQL query using `Coalesce(Avg('ratings__score'), 0.0)` and `Count('ratings')` (no N+1 queries; movies with zero ratings return `averageRating: 0.0`, `ratingCount: 0`). Full `double`/`float` precision is preserved (not rounded to 2 decimals) to match Spring's `RatingService.getAverageRatingForMovie()`.
 - **POST `/movies`** & **POST `/admin/movies`** (Spring-compatible: `200 OK`) / **POST `/api/movies/`** & **POST `/api/admin/movies/`** (Django-native: `201 Created`)
   - **Auth Required:** Yes (`Authorization: Bearer <access-jwt>` + `IsAdminRole`, DB `role == 'ADMIN'`). Returns `401` if unauthenticated, `403` if `USER`.
-  - **Request:** `{"title": "...", "genre": "...", "releaseYear": 2024, "posterUrl": "...", "overview": "...", "movielensId": null, "tmdbId": null}` (`title` and `releaseYear` 1888–2100 required; duplicate `movielensId`/`tmdbId` returns `400 Bad Request`).
+  - **Request:** `{"title": "...", "genre": "...", "releaseYear": 2024, "posterUrl": "...", "overview": "...", "movielensId": null, "tmdbId": null}` (`title` and `releaseYear` 1888–2100 required; `movielensId` is optional, 1–2147483647, and links the movie to the recommender; duplicate `movielensId`/`tmdbId` returns `400 Bad Request`).
   - **Response:** `MovieSerializer` JSON (`200 OK` on `/movies` and `/admin/movies` for Spring compatibility; `201 Created` on `/api/movies/` and `/api/admin/movies/`).
 - **DELETE `/admin/movies/{movieId}`** & **DELETE `/api/admin/movies/{movieId}/`**
   - **Auth Required:** Yes (`IsAuthenticated` + `IsAdminRole`).

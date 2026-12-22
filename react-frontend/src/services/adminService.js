@@ -30,7 +30,7 @@ export async function deleteAdminUser(userId) {
   return res.data;
 }
 
-export async function createAdminMovie({ title, genre, releaseYear, posterUrl = null, overview = null }) {
+export async function createAdminMovie({ title, genre, releaseYear, posterUrl = null, overview = null, movielensId = null }) {
   const payload = {
     title,
     genre,
@@ -38,6 +38,7 @@ export async function createAdminMovie({ title, genre, releaseYear, posterUrl = 
   };
   if (posterUrl) payload.posterUrl = posterUrl;
   if (overview) payload.overview = overview;
+  if (movielensId) payload.movielensId = Number(movielensId);
   const res = await api.post("/admin/movies", payload);
   return res.data;
 }

@@ -40,7 +40,14 @@ To provide a highly scalable, Python-native environment for the Movie Recommenda
    python manage.py migrate
    ```
 
-6. **Start Django Server**:
+6. **Import the MovieLens Catalog** (needs `movies.dat`; see `ml-recommendation/README.md`):
+   ```bash
+   python manage.py import_movielens --dry-run
+   python manage.py import_movielens
+   ```
+   Movies are matched on `movielens_id`, so the command can be rerun safely. It adds missing movies, fills in an empty genre, and never deletes a movie or replaces a value that is already there. A movie an admin deleted is added again. Use `--path` if the dataset is in another folder.
+
+7. **Start Django Server**:
    ```bash
    python manage.py runserver 8081
    ```

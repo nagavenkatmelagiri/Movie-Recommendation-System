@@ -13,7 +13,13 @@ class MovieSerializer(serializers.ModelSerializer):
         allow_blank=True,
         max_length=500,
     )
-    movielensId = serializers.IntegerField(source='movielens_id', required=False, allow_null=True)
+    movielensId = serializers.IntegerField(
+        source='movielens_id',
+        required=False,
+        allow_null=True,
+        min_value=1,
+        max_value=2147483647,
+    )
     tmdbId = serializers.IntegerField(source='tmdb_id', required=False, allow_null=True)
     averageRating = serializers.SerializerMethodField()
     ratingCount = serializers.SerializerMethodField()

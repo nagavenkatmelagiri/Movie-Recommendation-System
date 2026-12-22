@@ -266,6 +266,15 @@ class MovieAPITests(TestCase):
         self.assertEqual(dup.status_code, 400)
         self.assertIn('tmdbId', dup.data)
 
+        # MovieLens ID is optional, stored when given, and must be a unique positive integer
+        self.assertIsNone(created.data['movielensId'])
+        linked = {'title': 'Heat (1995)', 'genre': 'Crime', 'releaseYear': 1995, 'movielensId': 6}
+        self.assertEqual(self.client.post('/admin/movies', linked, format='json').data['movielensId'], 6)
+        for bad_id in (6, 0, -1, 'abc', 2147483648):
+            rejected = self.client.post('/admin/movies', {**linked, 'movielensId': bad_id}, format='json')
+            self.assertEqual(rejected.status_code, 400, bad_id)
+            self.assertIn('movielensId', rejected.data)
+
         # Invalid data rejected (400)
         bad = self.client.post('/admin/movies', {'title': '   ', 'releaseYear': 1500}, format='json')
         self.assertEqual(bad.status_code, 400)

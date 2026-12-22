@@ -32,6 +32,7 @@ export default function AdminView() {
   const [newMovieTitle, setNewMovieTitle] = useState("");
   const [newMovieGenre, setNewMovieGenre] = useState("Sci-Fi|Action");
   const [newMovieYear, setNewMovieYear] = useState(new Date().getFullYear());
+  const [newMovieLensId, setNewMovieLensId] = useState("");
 
   const [notification, setNotification] = useState("");
 
@@ -118,10 +119,12 @@ export default function AdminView() {
         title: newMovieTitle.trim(),
         genre: newMovieGenre.trim(),
         releaseYear: Number(newMovieYear) || 2026,
+        movielensId: newMovieLensId || null,
       });
       setMovies((prev) => [created, ...prev]);
       setShowAddMovieModal(false);
       setNewMovieTitle("");
+      setNewMovieLensId("");
       showToast(`Added "${created.title}" to movie database!`);
       fetchAdminData();
     } catch (err) {
@@ -539,6 +542,23 @@ export default function AdminView() {
                   value={newMovieYear}
                   onChange={(e) => setNewMovieYear(e.target.value)}
                   required
+                />
+              </div>
+
+              <div className="input-group">
+                <label className="input-label" htmlFor="new-movie-movielens-id">
+                  MovieLens ID (optional)
+                </label>
+                <input
+                  id="new-movie-movielens-id"
+                  type="number"
+                  min="1"
+                  max="2147483647"
+                  step="1"
+                  className="cinematic-input-field"
+                  placeholder="Needed for this movie to be recommended"
+                  value={newMovieLensId}
+                  onChange={(e) => setNewMovieLensId(e.target.value)}
                 />
               </div>
 

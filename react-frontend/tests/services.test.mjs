@@ -470,6 +470,25 @@ test("A5: quick add sends no status, notes or rating, and reports the entry that
   }
 });
 
+test("C1: the MovieLens ID is sent as a number when given and left out when empty", async () => {
+  const bodies = [];
+  const restore = withMockAdapter(async (config) => {
+    bodies.push(JSON.parse(config.data));
+    return { status: 200, data: { movieId: 9 }, headers: {}, config };
+  });
+  try {
+    const movie = { title: "Heat (1995)", genre: "Crime", releaseYear: 1995 };
+    await adminService.createAdminMovie({ ...movie, movielensId: "6" });
+    await adminService.createAdminMovie({ ...movie, movielensId: null });
+  } finally {
+    restore();
+  }
+  assert.deepEqual(bodies, [
+    { title: "Heat (1995)", genre: "Crime", releaseYear: 1995, movielensId: 6 },
+    { title: "Heat (1995)", genre: "Crime", releaseYear: 1995 },
+  ]);
+});
+
 test("A5: getWatchlistEntry returns the user's saved entry, or null", async () => {
   const saved = { movieId: 55, status: "COMPLETED", notes: "mine" };
   const restore = withMockAdapter(async (config) => {

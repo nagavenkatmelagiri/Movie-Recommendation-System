@@ -1,0 +1,384 @@
+import { API, PASSWORD, createUser, expect, findMovie, signIn, test } from "./helpers.mjs";
+
+const card = (page, title) => page.locator(".cinematic-poster-card", { hasText: title });
+const resultCount = (page, text) =>
+  page.locator(".catalog-results-header h3").getByText(new RegExp(`^${text}\\b`));
+const dialog = (page) => page.locator(".cinematic-modal");
+const save = async (page) => {
+  await dialog(page).getByRole("button", { name: /Save Changes/ }).click();
+  await expect(dialog(page).getByRole("button", { name: /Saved!/ })).toBeVisible();
+};
+
+test("register, log in and log out", async ({ page }) => {
+  const email = `newcomer-${Date.now()}@e2e.test`;
+  await page.goto("/");
+  await expect(page).toHaveURL(/\/auth/);
+  await page.getByRole("button", { name: "Register" }).click();
+  await page.getByPlaceholder("John Doe").fill("Newcomer");
+  await page.getByPlaceholder("user@example.com").fill(email);
+  await page.getByPlaceholder("••••••••").fill(PASSWORD);
+  await page.getByRole("button", { name: /Create Account/ }).click();
+  await expect(page.getByText("Registration successful. Please sign in.")).toBeVisible();
+
+  await page.getByPlaceholder("••••••••").fill("wrong-password");
+  await page.getByRole("button", { name: /Sign In to Cinema/ }).click();
+  await expect(page.locator(".auth-alert-message")).toBeVisible();
+  await expect(page).toHaveURL(/\/auth/);
+
+  await signIn(page, email);
+  await expect(page).toHaveURL(/\/dashboard/);
+  await expect(page.getByText("No personalized picks yet")).toBeVisible();
+  await page.reload();
+  await expect(page).toHaveURL(/\/dashboard/);
+  await page.getByRole("button", { name: "Sign Out" }).click();
+  await expect(page).toHaveURL(/\/auth/);
+  await page.goto("/watchlist");
+  await expect(page).toHaveURL(/\/auth/);
+});
+
+test("browse the catalog by page, search and filters", async ({ page, request }) => {
+  const user = await createUser(request, "Browser");
+  const listRequests = [];
+  page.on("request", (r) => r.method() === "GET" && r.url().startsWith(`${API}/movies?`) && listRequests.push(r.url()));
+  await signIn(page, user.email);
+  await page.getByRole("link", { name: /Explore Catalog/ }).click();
+  const cards = page.locator(".cinematic-poster-card");
+  await expect(resultCount(page, "120 movies")).toBeVisible();
+  await expect(cards).toHaveCount(24);
+  expect(listRequests.every((url) => url.includes("pageSize="))).toBeTruthy();
+
+  const firstTitle = await cards.first().locator(".card-title").textContent();
+  await page.getByRole("button", { name: /Next/ }).click();
+  await expect(page.getByText("Page 2 of 5")).toBeVisible();
+  await expect(cards.first().locator(".card-title")).not.toHaveText(firstTitle);
+
+  // A search covers the whole catalog and starts again at page 1
+  const search = page.getByPlaceholder(/Search by title/);
+  await search.fill("The Matrix");
+  await expect(resultCount(page, "1 movie")).toBeVisible();
+  await expect(cards).toHaveCount(1);
+  await expect(card(page, "Matrix, The (1999)")).toBeVisible();
+  await search.fill("a bug's life");
+  await expect(card(page, "Bug's Life, A (1998)")).toBeVisible();
+  await search.fill("sci-fi");
+  await expect(resultCount(page, "2 movies")).toBeVisible();
+  await search.fill("no such film");
+  await expect(page.getByText("No movies matched your filter criteria")).toBeVisible();
+
+  await search.fill("");
+  await page.getByRole("button", { name: "Animation" }).click();
+  await expect(cards).toHaveCount(2);
+  await page.locator(".filter-option-item", { hasText: "Release Era" }).locator("select").selectOption("1990");
+  await page.getByRole("button", { name: "All", exact: true }).click();
+  await expect(card(page, "Blade Runner")).toHaveCount(0);
+});
+
+test("a failed catalog request shows an error and can be retried", async ({ page, request }) => {
+  const user = await createUser(request, "Retry");
+  await signIn(page, user.email);
+  await page.route(`${API}/movies?**`, (route) => route.fulfill({ status: 500, json: {} }));
+  await page.goto("/movies");
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(page.getByText("No movies matched")).toHaveCount(0);
+  await page.unroute(`${API}/movies?**`);
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(resultCount(page, "120 movies")).toBeVisible();
+});
+
+test("rate and review a movie, then change only the review", async ({ page, request }) => {
+  const user = await createUser(request, "Reviewer");
+  await signIn(page, user.email);
+  await page.goto("/movies");
+  await page.getByPlaceholder(/Search by title/).fill("Toy Story");
+  await card(page, "Toy Story").click();
+  await dialog(page).getByTitle("4 Stars — Great film!").click();
+  await page.locator("#movie-public-review").fill("Lovely film");
+  await page.locator("#movie-private-notes").fill("Watch with family");
+  await save(page);
+
+  await page.goto("/dashboard");
+  await page.locator(".dashboard-section", { hasText: "Your Recently Rated Movies" }).locator(".cinematic-poster-card").click();
+  await expect(page.locator("#movie-public-review")).toHaveValue("Lovely film");
+  await expect(page.locator("#movie-private-notes")).toHaveValue("Watch with family");
+  await expect(dialog(page).getByText("4 Stars — Great film!")).toBeVisible();
+  await page.locator("#movie-public-review").fill("Still lovely");
+  await save(page);
+
+  const movie = await findMovie(request, "Toy Story");
+  const rating = await user.get(`/ratings/user/${user.userId}/movie/${movie.movieId}`);
+  expect([rating.score, rating.reviewText]).toEqual([4, "Still lovely"]);
+  const [entry] = await user.get(`/watchlist/${user.userId}`);
+  expect(entry.notes).toBe("Watch with family");
+});
+
+test("Quick Add keeps an existing watchlist entry, and entries can be removed", async ({ page, request }) => {
+  const user = await createUser(request, "Keeper");
+  const toyStory = await findMovie(request, "Toy Story");
+  await user.post("/ratings", { score: 5, movie: { movieId: toyStory.movieId } });
+  await signIn(page, user.email);
+  const title = await page.locator(".hero-title").textContent();
+  const hero = await findMovie(request, title);
+  await user.post("/watchlist", { movieId: hero.movieId, status: "FAVORITE", notes: "Do not lose this" });
+
+  await page.getByRole("button", { name: /Quick Add to Watchlist/ }).click();
+  await expect(page.getByText(`"${title}" is in your Watchlist (Favorite).`)).toBeVisible();
+  await page.getByRole("link", { name: /My Watchlist/ }).click();
+  const entry = page.locator(".watchlist-card", { hasText: title });
+  await expect(entry).toContainText("❤️ Favorite");
+  await expect(entry).toContainText("Do not lose this");
+  await entry.getByRole("button", { name: /Remove/ }).click();
+  await expect(entry).toHaveCount(0);
+  expect(await user.get(`/watchlist/${user.userId}`)).toEqual([]);
+});
+
+test("follow someone and see their ratings", async ({ page, request }) => {
+  const alice = await createUser(request, "Alice");
+  const critic = await createUser(request, `Critic${Date.now()}`);
+  const movie = await findMovie(request, "Blade Runner");
+  await critic.post("/ratings", { score: 5, reviewText: "A classic", movie: { movieId: movie.movieId } });
+  await critic.post("/watchlist", { movieId: movie.movieId, notes: "critic secret" });
+
+  await signIn(page, alice.email);
+  await page.getByRole("link", { name: /Friends/ }).click();
+  await page.getByText("Find Users").click();
+  const userCard = page.locator(".ig-user-card", { hasText: critic.name });
+  await userCard.getByRole("button", { name: "Follow", exact: true }).click();
+  await expect(userCard.getByRole("button", { name: "Following" })).toBeVisible();
+  await userCard.getByRole("button", { name: "Message" }).click();
+  await page.getByRole("button", { name: "👁️ View Track" }).click();
+  const drawer = page.locator(".ig-details-sidebar");
+  await expect(drawer).toContainText("A classic");
+  await expect(drawer).toContainText("Blade Runner");
+  await expect(page.getByText("critic secret")).toHaveCount(0);
+});
+
+test("chat with a stranger, see new messages, and open a shared watchlist", async ({ page, request }) => {
+  const alice = await createUser(request, "Alice");
+  const bob = await createUser(request, `Bob${Date.now()}`);
+  const movie = await findMovie(request, "Blade Runner");
+  await bob.post("/watchlist", { movieId: movie.movieId, status: "FAVORITE", notes: "bob secret" });
+  await bob.post("/messages", { receiverId: alice.userId, message: "Hello Alice" });
+  await bob.post("/messages", { receiverId: alice.userId, message: "Are you there?" });
+
+  // Alice follows nobody, but Bob's unread messages are in her inbox
+  await signIn(page, alice.email);
+  await page.goto("/friends");
+  const thread = page.locator(".ig-thread-item", { hasText: bob.name });
+  await expect(thread.getByLabel("2 unread messages")).toBeVisible();
+  await thread.click();
+  await expect(page.locator(".ig-bubble", { hasText: "Are you there?" })).toBeVisible();
+  await expect(thread.locator(".ig-unread-badge")).toHaveCount(0);
+  await expect(page.locator(".ig-intro-bio")).toContainText("if you follow this person or they share it");
+
+  // New messages arrive without selecting the chat again, and none is shown twice
+  await bob.post("/messages", { receiverId: alice.userId, message: "My list", sharedListType: "WATCHLIST" });
+  await expect(page.locator(".ig-bubble", { hasText: "My list" })).toBeVisible({ timeout: 15000 });
+  await expect(page.locator(".ig-bubble", { hasText: "Hello Alice" })).toHaveCount(1);
+  await page.getByRole("button", { name: /Open Shared Watchlist/ }).click();
+  await expect(page.locator(".ig-details-sidebar")).toContainText("Blade Runner");
+  await expect(page.getByText("bob secret")).toHaveCount(0);
+
+  // Alice shares a movie back; Bob's own page shows it
+  await page.getByTitle("Share a movie").click();
+  await page.locator(".ig-picker-input").fill("the matrix");
+  await page.locator(".ig-picker-item", { hasText: "Matrix, The" }).click();
+  await page.locator(".ig-dm-input-field").fill("Try this one");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.locator(".ig-message-row.outgoing", { hasText: "Try this one" })).toContainText("Matrix, The (1999)");
+  const received = await bob.get(`/messages/user/${bob.userId}`);
+  expect(received[0].sharedMovieTitle).toBe("Matrix, The (1999)");
+
+  // Nobody was followed along the way, and the read state survives a reload
+  expect(await alice.get(`/follow/${alice.userId}`)).toEqual([]);
+  await page.reload();
+  await expect(thread).toBeVisible();
+  await expect(thread.locator(".ig-unread-badge")).toHaveCount(0);
+});
+
+test("Message opens a chat without following that person", async ({ page, request }) => {
+  const alice = await createUser(request, "Alice");
+  const dana = await createUser(request, `Dana${Date.now()}`);
+  await signIn(page, alice.email);
+  await page.goto("/friends");
+  await page.getByText("Find Users").click();
+  await page.locator(".ig-user-card", { hasText: dana.name }).getByRole("button", { name: "Message" }).click();
+  await page.locator(".ig-dm-input-field").fill("Hi Dana");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.locator(".ig-thread-item", { hasText: dana.name })).toContainText("Hi Dana");
+  expect(await alice.get(`/follow/${alice.userId}`)).toEqual([]);
+});
+
+test("recommendations and mood search come from the real service", async ({ page, request }) => {
+  const user = await createUser(request, "Viewer");
+  for (const [title, score] of [["The Matrix", 5], ["Sample Film 010", 2], ["Sample Film 020", 5]]) {
+    const movie = await findMovie(request, title);
+    await user.post("/ratings", { score, movie: { movieId: movie.movieId } });
+  }
+  await signIn(page, user.email);
+  const picks = page.locator(".dashboard-section", { hasText: "Top Picks For You" });
+  await expect(picks.locator(".cinematic-poster-card")).toHaveCount(10);
+  await expect(picks.locator(".card-title", { hasText: "Matrix, The" })).toHaveCount(0);
+
+  await page.getByPlaceholder(/Fast-paced sci-fi/).fill("sci-fi");
+  await page.getByRole("button", { name: /Find Movies/ }).click();
+  await expect(page.locator(".ai-movie-card")).toHaveCount(8);
+  await expect(page.locator(".ai-results-grid")).toContainText("Blade Runner");
+});
+
+test("when recommendations are down, the dashboard says so and recovers", async ({ page, request }) => {
+  const user = await createUser(request, "Patient");
+  const movie = await findMovie(request, "The Matrix");
+  await user.post("/ratings", { score: 5, movie: { movieId: movie.movieId } });
+  // Send these requests to a second Django whose recommendation service is not running
+  await page.route(`${API}/ml/**`, (route) =>
+    route.continue({ url: route.request().url().replace(API, process.env.E2E_API_WITHOUT_ML_URL) })
+  );
+  await signIn(page, user.email);
+  const picks = page.locator(".dashboard-section", { hasText: "Top Picks For You" });
+  await expect(picks.getByRole("alert")).toContainText("currently unavailable");
+  await expect(page.getByText("No personalized picks yet")).toHaveCount(0);
+  await expect(page.locator(".hero-title")).toBeVisible();
+
+  await page.unroute(`${API}/ml/**`);
+  await picks.getByRole("button", { name: "Try again" }).click();
+  await expect(picks.locator(".cinematic-poster-card")).toHaveCount(10);
+});
+
+test("a normal user cannot open the admin pages; an admin can", async ({ page, request }) => {
+  const user = await createUser(request, "Normal");
+  await signIn(page, user.email);
+  await expect(page.getByRole("link", { name: /Admin Portal/ })).toHaveCount(0);
+  await page.goto("/admin");
+  await expect(page).toHaveURL(/\/dashboard/);
+  // Pretending to be an admin in the browser does not help: the server decides
+  await page.evaluate(() => {
+    const stored = JSON.parse(sessionStorage.getItem("mz_user"));
+    sessionStorage.setItem("mz_user", JSON.stringify({ ...stored, role: "ADMIN" }));
+  });
+  const refused = page.waitForResponse(`${API}/admin/users`);
+  await page.goto("/admin");
+  expect((await refused).status()).toBe(403);
+  await expect(page.getByText(user.email)).toHaveCount(0);
+
+  await page.evaluate(() => sessionStorage.clear());
+  await signIn(page, "admin@e2e.test");
+  await expect(page).toHaveURL(/\/admin/);
+  await expect(page.getByText(user.email)).toBeVisible();
+  await page.getByRole("button", { name: /Movie Catalog Manager/ }).click();
+  await expect(page.getByText("Page 1 of 3")).toBeVisible();
+  await page.getByPlaceholder("Search catalog movies...").fill("the matrix");
+  await expect(page.locator(".admin-table tbody tr")).toHaveCount(1);
+});
+
+/** Elements that stick out of the page sideways, and areas that scroll sideways without being meant to. */
+const sidewaysOverflow = (page) =>
+  page.evaluate(() => {
+    const width = document.documentElement.clientWidth;
+    const scrolls = (element) => {
+      for (let e = element; e && e !== document.body; e = e.parentElement) {
+        if (["auto", "scroll"].includes(getComputedStyle(e).overflowX)) return true;
+      }
+      return false;
+    };
+    const wide = [...document.querySelectorAll("body *")].filter((element) => {
+      const box = element.getBoundingClientRect();
+      return box.width > 0 && (box.right > width + 1 || box.left < -1) && !scrolls(element.parentElement);
+    });
+    const meantToScroll = ".genre-pills-scroll, .admin-table-scroller";
+    for (const element of document.querySelectorAll("body *")) {
+      const { overflowX } = getComputedStyle(element);
+      const inner = element.clientWidth > 0 && element.scrollWidth > element.clientWidth + 1;
+      if (["auto", "scroll"].includes(overflowX) && inner && !element.matches(meantToScroll)) wide.unshift(element);
+    }
+    if (document.documentElement.scrollWidth > width) wide.unshift(document.documentElement);
+    return wide.slice(0, 15).map((e) => `${e.tagName}.${e.className} ${Math.round(e.getBoundingClientRect().right)}`);
+  });
+
+test.describe("on a 375 px wide phone", () => {
+  test.use({ viewport: { width: 375, height: 812 } });
+
+  test("no page scrolls sideways", async ({ page, request }) => {
+    const user = await createUser(request, "Phone");
+    const friend = await createUser(request, `Friend-with-a-rather-long-name-${Date.now()}`);
+    const movie = await findMovie(request, "The Matrix");
+    await user.post("/ratings", { score: 4, reviewText: "W".repeat(120), movie: { movieId: movie.movieId } });
+    await user.post("/watchlist", { movieId: movie.movieId, notes: "n".repeat(120) });
+    await friend.post("/watchlist", { movieId: movie.movieId });
+    await friend.post("/messages", { receiverId: user.userId, message: "m".repeat(150), sharedListType: "WATCHLIST" });
+    const fits = async (name) => expect.soft(await sidewaysOverflow(page), name).toEqual([]);
+
+    await page.goto("/auth");
+    await fits("sign in");
+    await page.getByRole("button", { name: "Register" }).click();
+    await fits("register");
+    await page.getByRole("button", { name: "Sign In", exact: true }).click();
+    await signIn(page, user.email);
+    await expect(page.locator(".hero-title")).toBeVisible();
+    await fits("dashboard");
+    await page.goto("/movies");
+    await page.locator(".cinematic-poster-card").first().click();
+    await fits("movie details");
+    const close = await dialog(page).getByRole("button", { name: "✕" }).boundingBox();
+    const trailer = await dialog(page).locator(".trailer-play-btn").boundingBox();
+    expect(trailer.x + trailer.width).toBeLessThanOrEqual(close.x);
+    await dialog(page).getByRole("button", { name: "✕" }).click();
+    await fits("movies");
+    await page.goto("/watchlist");
+    await expect(page.locator(".watchlist-card")).toBeVisible();
+    await fits("watchlist");
+    await page.goto("/friends");
+    await expect(page.locator(".ig-thread-item")).toBeVisible();
+    await fits("friends");
+    await page.locator(".ig-thread-item").click();
+    await expect(page.locator(".ig-bubble").first()).toBeVisible();
+    await fits("chat");
+    await page.getByRole("button", { name: /Open Shared Watchlist/ }).click();
+    await expect(page.locator(".ig-details-sidebar")).toContainText("Matrix");
+    await fits("shared watchlist");
+    await page.getByText("Find Users").click();
+    await fits("find users");
+
+    await page.evaluate(() => sessionStorage.clear());
+    await signIn(page, "admin@e2e.test");
+    await expect(page.locator(".admin-table tbody tr").first()).toBeVisible();
+    await fits("admin");
+    await page.getByRole("button", { name: /Movie Catalog Manager/ }).click();
+    await expect(page.getByText("Page 1 of 3")).toBeVisible();
+    await fits("admin movies");
+  });
+  test("the menu works with the keyboard", async ({ page, request }) => {
+    const user = await createUser(request, "Keys");
+    await signIn(page, user.email);
+    const menu = page.getByRole("button", { name: "Menu" });
+    const links = page.getByRole("navigation", { name: "Main" });
+    await expect(links).toBeHidden();
+    await menu.focus();
+    await page.keyboard.press("Enter");
+    await expect(menu).toHaveAttribute("aria-expanded", "true");
+    await expect(links).toBeVisible();
+    await page.keyboard.press("Tab");
+    await expect(links.getByRole("link", { name: /Dashboard/ })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(links).toBeHidden();
+    await expect(menu).toBeFocused();
+    await page.keyboard.press("Space");
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/\/movies/);
+    await expect(links).toBeHidden();
+    await menu.click();
+    await page.getByRole("button", { name: "Sign Out" }).click();
+    await expect(page).toHaveURL(/\/auth/);
+  });
+});
+
+test("wide screens keep the full navigation bar", async ({ page }) => {
+  await signIn(page, "admin@e2e.test");
+  await expect(page.getByRole("button", { name: "Menu" })).toBeHidden();
+  await expect(page.getByRole("link", { name: /Admin Portal/ })).toBeVisible();
+  for (const width of [1280, 1081, 1080, 768]) {
+    await page.setViewportSize({ width, height: 800 });
+    expect(await sidewaysOverflow(page), `${width} px`).toEqual([]);
+  }
+});

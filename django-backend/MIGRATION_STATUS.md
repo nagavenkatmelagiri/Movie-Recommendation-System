@@ -70,6 +70,7 @@
 [DONE] B1 Chat and social: the inbox lists everyone the user exchanged messages with, with unread counts kept in the browser (no read state is stored on the server); new messages arrive by polling `GET /messages/user/{id}?afterId=`; a watchlist shared in a message can be read by its receiver without following; "Message" no longer follows; `isFollowing()` returns the real value
 [DONE] B2 Search, paging and errors: "The Matrix" finds "Matrix, The (1999)"; `GET /movies` gained `keyword`, `minYear` and `minRating`; the Movies page, admin catalog and chat movie picker load one page at a time from the server; failed requests show an error with a retry
 [DONE] B3 Phone layout: no page scrolls sideways at 375 px; below 1080 px the navigation is a keyboard-accessible menu
+[DONE] B4 Browser tests: `npm run test:e2e` in react-frontend runs the site in a real browser with a temporary database (see react-frontend/README.md)
 
 ## NOT YET MIGRATED
 

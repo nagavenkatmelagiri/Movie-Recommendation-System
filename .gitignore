@@ -3,6 +3,8 @@ node_modules/
 build/
 react-frontend/dist/
 coverage/
+react-frontend/e2e/test-results/
+react-frontend/playwright-report/
 
 # Backend build output
 target/

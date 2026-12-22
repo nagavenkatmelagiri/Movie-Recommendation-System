@@ -19,6 +19,23 @@ You may also see any lint errors in the console.
 Launches the test runner in the interactive watch mode.\
 See the section about [running tests](https://facebook.github.io/create-react-app/docs/running-tests) for more information.
 
+### `npm run test:e2e` (browser tests)
+
+Runs the whole site in a real browser. One command does everything: it creates a temporary
+PostgreSQL database with a small made-up catalog, starts Django, the recommendation service and
+the frontend on free ports, runs the tests in `e2e/`, then stops the servers and drops the database.
+It refuses to use any database whose name does not start with `moviezone_e2e_`.
+
+It needs:
+
+- PostgreSQL running, and `django-backend/.env` with a `DATABASE_URL` whose user may create databases
+- `django-backend/venv` and `ml-recommendation/venv` with their requirements installed
+  (or `E2E_DJANGO_PYTHON` and `ML_TEST_PYTHON` pointing to other Python programs)
+- Google Chrome. Without it, run `npx playwright install chromium` once.
+
+Playwright arguments go after `--`, for example `npm run test:e2e -- -g "chat"` or
+`npm run test:e2e -- --headed --workers 1`. Screenshots of failures are in `e2e/test-results/`.
+
 ### `npm run build`
 
 Builds the app for production to the `build` folder.\

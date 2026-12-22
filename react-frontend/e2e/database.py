@@ -4,6 +4,7 @@ Run by run.mjs with DJANGO_SETTINGS_MODULE=config.e2e_settings, which refuses an
 
 usage: database.py create <dataset folder> | drop
 """
+import csv
 import os
 import random
 import sys
@@ -22,9 +23,9 @@ from psycopg2 import sql  # noqa: E402
 
 GENRES = ('Action', 'Comedy', 'Drama', 'Thriller', 'Romance')
 NAMED = {
-    1: ('Toy Story (1995)', "Animation|Children's|Comedy"),
+    1: ('Toy Story (1995)', "Animation|Children|Comedy"),
     2: ('Matrix, The (1999)', 'Action|Sci-Fi|Thriller'),
-    3: ("Bug's Life, A (1998)", "Animation|Children's|Comedy"),
+    3: ("Bug's Life, A (1998)", "Animation|Children|Comedy"),
     4: ('Blade Runner (1982)', 'Film-Noir|Sci-Fi'),
 }
 
@@ -47,11 +48,13 @@ def write_dataset(folder):
     movies = dict(NAMED)
     for i in range(5, 121):
         movies[i] = (f'Sample Film {i:03d} ({1950 + i % 45})', '|'.join(rng.sample(GENRES, 2)))
-    (folder / 'movies.dat').write_text(''.join(f'{i}::{t}::{g}\n' for i, (t, g) in movies.items()), encoding='latin-1')
-    with (folder / 'ratings.dat').open('w') as out:
+    with (folder / 'movies.csv').open('w', encoding='utf-8', newline='') as out:
+        csv.writer(out).writerows([('movieId', 'title', 'genres'), *((i, t, g) for i, (t, g) in movies.items())])
+    with (folder / 'ratings.csv').open('w') as out:
+        out.write('userId,movieId,rating\n')
         for user in range(1, 101):
             for movie in rng.sample(sorted(movies), 30):
-                out.write(f'{user}::{movie}::{rng.randint(1, 5)}::978300760\n')
+                out.write(f'{user},{movie},{rng.randint(1, 10) / 2}\n')
 
 
 def create(folder):

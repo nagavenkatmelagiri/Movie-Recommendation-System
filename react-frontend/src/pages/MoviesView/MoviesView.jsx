@@ -11,7 +11,7 @@ const ALL_GENRES = [
   "Action",
   "Adventure",
   "Animation",
-  "Children's",
+  "Children",
   "Comedy",
   "Crime",
   "Drama",

@@ -7,7 +7,7 @@ const TONES = {
   Action: ["rust", "slate", "marigold"],
   Adventure: ["moss", "rust", "sky"],
   Animation: ["sky", "marigold", "cobalt"],
-  "Children's": ["marigold", "sky"],
+  Children: ["marigold", "sky"],
   Comedy: ["marigold", "bone", "sky", "rust"],
   Crime: ["slate", "oxblood", "bone"],
   Documentary: ["sand", "petrol"],

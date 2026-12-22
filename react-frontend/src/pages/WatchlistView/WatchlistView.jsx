@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import LoadError from "../../components/Common/LoadError";
+import WatchlistAccess from "../../components/WatchlistAccess/WatchlistAccess";
 import MovieDetailModal from "../../components/MovieDetailModal/MovieDetailModal";
 import { getFallbackPoster, getVerifiedPosterUrl } from "../../services/tmdbService";
 import { extractApiErrorMessage } from "../../services/apiConfig";
@@ -95,6 +96,7 @@ export default function WatchlistView({
       <div className="watchlist-header-panel">
         <div className="watchlist-title-box">
           <h2>🔖 My Watchlist</h2>
+          <WatchlistAccess />
         </div>
 
         {/* Stats Row */}

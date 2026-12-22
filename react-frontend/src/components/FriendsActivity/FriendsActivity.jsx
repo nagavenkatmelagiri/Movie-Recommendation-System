@@ -49,6 +49,7 @@ export default function FriendsActivity({ userId }) {
   const [selectedMovieToShare, setSelectedMovieToShare] = useState(null);
   const [searchContactText, setSearchContactText] = useState("");
   const [reactions, setReactions] = useState([]);
+  const [withdrawnShares, setWithdrawnShares] = useState([]);
 
   // Movie Details Modal
   const [inspectMovie, setInspectMovie] = useState(null);
@@ -136,6 +137,7 @@ export default function FriendsActivity({ userId }) {
         setReactions(state.reactions);
         setReadUpTo(state.readUpTo);
       }
+      setWithdrawnShares(state.withdrawnShares);
       setMessagesError("");
     } catch (e) {
       setMessagesError(extractApiErrorMessage(e, "Messages could not be loaded."));
@@ -147,6 +149,7 @@ export default function FriendsActivity({ userId }) {
     setAllMessages([]);
     setReactions([]);
     setReadUpTo({});
+    setWithdrawnShares([]);
     fetchNewMessages();
     return startPolling(fetchNewMessages, POLL_INTERVAL_MS);
   }, [normalizedUserId]);
@@ -165,6 +168,11 @@ export default function FriendsActivity({ userId }) {
         chatStateChangesRef.current += 1;
       });
   }, [activeTab, selectedFriend?.userId, lastReceivedId, hasUnread]);
+
+  // The last message whose watchlist link the sender has withdrawn, or 0
+  const withdrawnUpTo = (ownerId, viewerId) =>
+    withdrawnShares.find((w) => w.ownerId === ownerId && w.viewerId === viewerId)?.messageId || 0;
+  const withdrawnFromMe = withdrawnUpTo(selectedFriend?.userId, normalizedUserId);
 
   const watchlistRequestRef = useRef(0);
   const fetchFriendWatchlist = async (friendId) => {
@@ -189,7 +197,7 @@ export default function FriendsActivity({ userId }) {
     setFriendWatchlist([]);
     setFriendWatchlistError("");
     if (selectedFriend) fetchFriendWatchlist(selectedFriend.userId);
-  }, [selectedFriend?.userId]);
+  }, [selectedFriend?.userId, withdrawnFromMe]); // reload when this person stops sharing
 
   const openChat = (person) => {
     setSelectedFriend(person);
@@ -238,7 +246,7 @@ export default function FriendsActivity({ userId }) {
         sharedListType: "WATCHLIST",
       });
       addMessages([sent]);
-      showToast("Watchlist shared in direct message!");
+      showToast("Watchlist shared. You can stop sharing it on the My Watchlist page.");
     } catch (err) {
       showToast(extractApiErrorMessage(err, "Failed to share watchlist."));
     }
@@ -580,8 +588,14 @@ export default function FriendsActivity({ userId }) {
                                       <div className="ig-collection-icon">📑</div>
                                       <div className="ig-collection-content">
                                         <h5>Curated Watchlist Collection</h5>
-                                        <p>Browse full list of recommendations & saved titles</p>
-                                        {!isMe && (
+                                        <p>
+                                          {msg.id > withdrawnUpTo(msg.senderId, msg.receiverId)
+                                            ? "Browse full list of recommendations & saved titles"
+                                            : isMe
+                                            ? "You stopped sharing this watchlist."
+                                            : "This watchlist is no longer shared with you."}
+                                        </p>
+                                        {!isMe && msg.id > withdrawnFromMe && (
                                           <button className="ig-btn-view-collection" onClick={openSharedWatchlist}>
                                             🔍 Open Shared Watchlist
                                           </button>

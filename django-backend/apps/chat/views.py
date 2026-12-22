@@ -9,6 +9,7 @@ from rest_framework.views import APIView
 
 from apps.chat.models import ChatMessage, ChatReadState, MessageReaction
 from apps.chat.serializers import ChatMessageCreateSerializer, ChatMessageSerializer
+from apps.watchlist.models import WatchlistShareWithdrawal
 
 User = get_user_model()
 
@@ -79,11 +80,16 @@ class ChatStateView(APIView):
         reactions = MessageReaction.objects.filter(
             Q(message__sender=request.user) | Q(message__receiver=request.user)
         ).order_by('id')
+        withdrawals = WatchlistShareWithdrawal.objects.filter(Q(owner=request.user) | Q(viewer=request.user))
         read_states = ChatReadState.objects.filter(user=request.user)
         return Response(
             {
                 'reactions': [_reaction_data(r) for r in reactions],
                 'readUpTo': {str(s.contact_id): s.last_read_message_id for s in read_states},
+                'withdrawnShares': [
+                    {'ownerId': w.owner_id, 'viewerId': w.viewer_id, 'messageId': w.last_message_id}
+                    for w in withdrawals.order_by('id')
+                ],
             },
             status=status.HTTP_200_OK,
         )

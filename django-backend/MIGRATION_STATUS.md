@@ -75,6 +75,7 @@
 [DONE] C3 Quality check: `python -m evaluation.quality_check` in ml-recommendation measures precision@10 and mood search on the real dataset with a fixed seed
 [DONE] Chat reactions are saved: new table `message_reactions` (migration `chat.0005`), one reaction per person per message
 [DONE] Read status is kept on the server: new table `chat_read_states` (migration `chat.0006`); messages from before the migration count as read
+[DONE] Owners can see who has access to their watchlist and stop sharing it: new table `watchlist_share_withdrawals` (migration `watchlist.0003`)
 
 ## NOT YET MIGRATED
 

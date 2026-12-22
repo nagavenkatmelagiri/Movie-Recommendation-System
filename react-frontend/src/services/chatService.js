@@ -33,7 +33,8 @@ export async function getAllUserMessages(userId, afterId = 0) {
 
 /**
  * Changes to messages that are already loaded:
- * { reactions: [{ messageId, userId, emoji }], readUpTo: { [contactId]: messageId } }
+ * { reactions: [{ messageId, userId, emoji }], readUpTo: { [contactId]: messageId },
+ *   withdrawnShares: [{ ownerId, viewerId, messageId }] }
  */
 export async function getChatState() {
   const res = await api.get("/messages/state");

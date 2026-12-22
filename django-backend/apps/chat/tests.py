@@ -250,7 +250,7 @@ class ChatAPITests(TestCase):
         # The sender cannot mark it, and is not told that it was read
         self.client.force_authenticate(self.user1)
         self.assertEqual(self.client.post(f'/messages/{second}/read').status_code, 404)
-        self.assertEqual(self.client.get('/messages/state').data, {'reactions': [], 'readUpTo': {}})
+        self.assertEqual(self.client.get('/messages/state').data, {'reactions': [], 'readUpTo': {}, 'withdrawnShares': []})
         self.assertNotIn('read', str(self.client.get(f'/messages/user/{self.user1.user_id}').data).lower())
         self.client.force_authenticate(self.user3)
         self.assertEqual(self.client.post(f'/messages/{second}/read').status_code, 404)

@@ -10,15 +10,14 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.models import UserRole
-from apps.chat.models import ChatMessage
 from apps.movies.models import Movie
-from apps.social.models import Follow
 from apps.watchlist.models import Watchlist, WatchlistStatus
 from apps.watchlist.serializers import (
     WatchlistDtoSerializer,
     WatchlistEntrySerializer,
     WatchlistUpsertSerializer,
 )
+from apps.watchlist.sharing import can_read_watchlist, viewers_by_following, viewers_by_share, withdraw_share
 
 User = get_user_model()
 
@@ -31,15 +30,7 @@ def _check_watchlist_write_access(request_user, target_user_id):
 def _check_watchlist_read_access(request_user, target_user_id):
     if int(request_user.user_id) == int(target_user_id) or getattr(request_user, 'role', None) == UserRole.ADMIN:
         return
-    if Follow.objects.filter(follower_id=request_user.user_id, following_id=int(target_user_id)).exists():
-        return
-    # Sharing a watchlist in a chat message lets that one person open it. The sender of a
-    # message is always the logged-in user, so nobody can grant access to someone else's list.
-    if ChatMessage.objects.filter(
-        sender_id=int(target_user_id),
-        receiver_id=request_user.user_id,
-        shared_list_type='WATCHLIST',
-    ).exists():
+    if can_read_watchlist(request_user.user_id, int(target_user_id)):
         return
     raise PermissionDenied('You do not have permission to view this user\'s watchlist.')
 
@@ -62,6 +53,40 @@ class WatchlistSaveUpdateView(APIView):
 
     def put(self, request):
         return self.post(request)
+
+
+class WatchlistViewersView(APIView):
+    """Who can see the logged-in user's own watchlist, and why."""
+    permission_classes = (IsAuthenticated,)
+
+    def get(self, request):
+        shared = viewers_by_share(request.user.user_id)
+        followers = viewers_by_following(request.user.user_id)
+        people = User.objects.filter(user_id__in=shared | followers).order_by('name', 'user_id')
+        return Response(
+            [
+                {
+                    'userId': person.user_id,
+                    'name': person.name or f'User #{person.user_id}',
+                    'shared': person.user_id in shared,
+                    'follows': person.user_id in followers,
+                }
+                for person in people
+            ],
+            status=status.HTTP_200_OK,
+        )
+
+
+class WatchlistStopSharingView(APIView):
+    """Withdraws the logged-in user's own watchlist from one person."""
+    permission_classes = (IsAuthenticated,)
+
+    def delete(self, request, viewer_id):
+        if not withdraw_share(request.user.user_id, int(viewer_id)):
+            return Response({'detail': 'Your watchlist is not shared with this person.'}, status=status.HTTP_404_NOT_FOUND)
+        return Response(
+            {'stillHasAccess': can_read_watchlist(int(viewer_id), request.user.user_id)}, status=status.HTTP_200_OK,
+        )
 
 
 class WatchlistUserListView(APIView):

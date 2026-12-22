@@ -7,6 +7,7 @@ from django.db import IntegrityError, transaction
 from django.test import TestCase
 from rest_framework.test import APIClient
 
+from apps.chat.models import ChatMessage
 from apps.movies.models import Movie
 from apps.ratings.models import Rating
 from apps.social.models import Follow
@@ -190,6 +191,57 @@ class WatchlistAPITests(TestCase):
         self.assertEqual(self.client.post(f'{url}/{self.movie1.movie_id}').status_code, 403)
         self.assertEqual(self.client.delete(f'{url}/{self.movie1.movie_id}').status_code, 403)
         self.assertEqual(status_for(outsider), 403)
+
+    def test_owner_can_stop_sharing_with_one_person(self):
+        owner, viewer = self.user2, self.user1
+        third = User.objects.create_user(email='third@example.com', password='StrongPass!2026', name='Third')
+        Watchlist.objects.create(user=owner, movie=self.movie1)
+
+        def share(receiver):
+            return ChatMessage.objects.create(sender=owner, receiver=receiver, message='x', shared_list_type='WATCHLIST').id
+
+        def as_user(user):
+            self.client.force_authenticate(user)
+            return self.client
+
+        def can_read(user):
+            return as_user(user).get(f'/watchlist/{owner.user_id}').status_code == 200
+
+        self.assertEqual(APIClient().get('/watchlist/viewers').status_code, 401)
+        share(viewer), share(third)
+        ChatMessage.objects.create(sender=owner, receiver=owner, message='x', shared_list_type='WATCHLIST')
+        last = share(viewer)
+        people = [(p['userId'], p['shared'], p['follows']) for p in as_user(owner).get('/watchlist/viewers').data]
+        self.assertCountEqual(people, [(viewer.user_id, True, False), (third.user_id, True, False)])
+
+        # Only the owner's own shares can be withdrawn: the URL names just the viewer
+        for other in (viewer, third):
+            self.assertEqual(as_user(other).get('/watchlist/viewers').data, [])
+            self.assertEqual(as_user(other).delete(f'/watchlist/viewers/{viewer.user_id}').status_code, 404)
+        self.assertTrue(can_read(viewer))
+
+        gone = as_user(owner).delete(f'/watchlist/viewers/{viewer.user_id}')
+        self.assertEqual((gone.status_code, gone.data), (200, {'stillHasAccess': False}))
+        self.assertEqual(self.client.delete(f'/watchlist/viewers/{viewer.user_id}').status_code, 404)
+        self.assertFalse(can_read(viewer))
+        self.assertEqual(self.client.get(f'/watchlist/{owner.user_id}/status/PLAN_TO_WATCH').status_code, 403)
+        self.assertTrue(can_read(third))
+        # Both people's chats can say that the old link no longer works; nobody else is told
+        withdrawal = {'ownerId': owner.user_id, 'viewerId': viewer.user_id, 'messageId': last}
+        for user, expected in ((owner, [withdrawal]), (viewer, [withdrawal]), (third, [])):
+            self.assertEqual(as_user(user).get('/messages/state').data['withdrawnShares'], expected)
+
+        # Sharing again gives access again, and it can be withdrawn again
+        share(viewer)
+        self.assertTrue(can_read(viewer))
+        Follow.objects.create(follower=viewer, following=owner)
+        gone = as_user(owner).delete(f'/watchlist/viewers/{viewer.user_id}')
+        self.assertEqual(gone.data, {'stillHasAccess': True})
+        self.assertTrue(can_read(viewer))
+        me = [p for p in as_user(owner).get('/watchlist/viewers').data if p['userId'] == viewer.user_id]
+        self.assertEqual(me, [{'userId': viewer.user_id, 'name': viewer.name, 'shared': False, 'follows': True}])
+        Follow.objects.all().delete()
+        self.assertFalse(can_read(viewer))
 
     def test_notes_are_returned_only_to_their_owner(self):
         secret = 'surprise party film'

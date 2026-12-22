@@ -48,3 +48,15 @@ export async function removeFromWatchlist(userId, movieId) {
   const res = await api.delete(`/watchlist/${userId}/${movieId}`);
   return res.data;
 }
+
+/** Who can see the user's own watchlist: [{ userId, name, shared, follows }] */
+export async function getWatchlistViewers() {
+  const res = await api.get("/watchlist/viewers");
+  return res.data;
+}
+
+/** Ends sharing with one person. `stillHasAccess` is true if they can still see it by following. */
+export async function stopSharingWatchlist(viewerId) {
+  const res = await api.delete(`/watchlist/viewers/${viewerId}`);
+  return res.data;
+}

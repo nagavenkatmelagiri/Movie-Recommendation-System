@@ -232,6 +232,48 @@ test("a reaction is kept after a reload, reaches the other person, and can be ch
   await expect(badge).toHaveText("😂");
 });
 
+test("the owner can see who has access to the watchlist and stop sharing it", async ({ page, request, context }) => {
+  const olga = await createUser(request, "Olga");
+  const vic = await createUser(request, `Vic${Date.now()}`);
+  const fan = await createUser(request, `Fan${Date.now()}`);
+  const movie = await findMovie(request, "Blade Runner");
+  await olga.post("/watchlist", { movieId: movie.movieId });
+  for (const person of [vic, fan]) {
+    await olga.post("/messages", { receiverId: person.userId, message: "My list", sharedListType: "WATCHLIST" });
+  }
+  await fan.post(`/follow/${fan.userId}/${olga.userId}`);
+
+  const vicContext = await context.browser().newContext({ baseURL: process.env.E2E_WEB_URL });
+  const vicPage = await vicContext.newPage();
+  await signIn(vicPage, vic.email);
+  await vicPage.goto("/friends");
+  await vicPage.locator(".ig-thread-item", { hasText: "Olga" }).click();
+  const open = vicPage.getByRole("button", { name: /Open Shared Watchlist/ });
+  await open.click();
+  await expect(vicPage.locator(".ig-details-sidebar")).toContainText("Blade Runner");
+
+  await signIn(page, olga.email);
+  await page.goto("/watchlist");
+  await page.getByRole("button", { name: "Who can see my watchlist?" }).click();
+  const access = page.locator(".watchlist-access-panel");
+  await expect(access.locator("li", { hasText: fan.name })).toContainText("shared in chat, follows you");
+  await access.locator("li", { hasText: vic.name }).getByRole("button", { name: "Stop sharing" }).click();
+  await expect(access.getByRole("status")).toContainText("They can no longer see your watchlist.");
+  await expect(access.locator("li", { hasText: vic.name })).toHaveCount(0);
+  await access.locator("li", { hasText: fan.name }).getByRole("button", { name: "Stop sharing" }).click();
+  await expect(access.getByRole("status")).toContainText("follows you and can still see your watchlist");
+
+  // Vic's open page notices, the list disappears, and the old link says why
+  await expect(vicPage.getByText("This watchlist is no longer shared with you.")).toBeVisible({ timeout: 15000 });
+  await expect(open).toHaveCount(0);
+  await expect(vicPage.locator(".ig-details-sidebar")).not.toContainText("Blade Runner");
+  await olga.post("/messages", { receiverId: vic.userId, message: "Here again", sharedListType: "WATCHLIST" });
+  await expect(open).toHaveCount(1, { timeout: 15000 });
+  await open.click();
+  await expect(vicPage.locator(".ig-details-sidebar")).toContainText("Blade Runner");
+  await vicContext.close();
+});
+
 test("Message opens a chat without following that person", async ({ page, request }) => {
   const alice = await createUser(request, "Alice");
   const dana = await createUser(request, `Dana${Date.now()}`);
@@ -368,6 +410,9 @@ test.describe("on a 375 px wide phone", () => {
     await fits("movies");
     await page.goto("/watchlist");
     await expect(page.locator(".watchlist-card")).toBeVisible();
+    await user.post("/messages", { receiverId: friend.userId, message: "x", sharedListType: "WATCHLIST" });
+    await page.getByRole("button", { name: "Who can see my watchlist?" }).click();
+    await expect(page.locator(".watchlist-access-panel li")).toHaveCount(1);
     await fits("watchlist");
     await page.goto("/friends");
     await expect(page.locator(".ig-thread-item")).toBeVisible();

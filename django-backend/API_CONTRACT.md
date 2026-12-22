@@ -207,8 +207,12 @@ Verified against the Spring Boot source files in `springboot-backend/movie-recom
   - **Auth Required:** Yes (`userId == request.user.user_id` or `ADMIN`; `403` otherwise).
   - **Response:** `204 No Content` if deleted, `404 Not Found` if missing.
 - **GET `/watchlist/{userId}`** & **GET `/api/watchlist/{userId}/`**
-  - **Auth Required:** Yes (owner, `ADMIN`, or a follower of `userId` for `FriendsActivity`; `403` for unrelated users; `404` if user missing). A user who was sent a message with `sharedListType: "WATCHLIST"` by the owner can also read it.
+  - **Auth Required:** Yes (owner, `ADMIN`, or a follower of `userId` for `FriendsActivity`; `403` for unrelated users; `404` if user missing). A user who was sent a message with `sharedListType: "WATCHLIST"` by the owner can also read it until the owner withdraws that.
   - **Response:** Bare JSON array of `WatchlistDto` items. **`notes` is private:** the field is present only when the requester owns the watchlist, and is left out for followers and for `ADMIN` (this applies to every endpoint that returns a watchlist entry, including `/admin/users/{userId}`).
+- **GET `/watchlist/viewers`** & **GET `/api/watchlist/viewers/`**
+  - **Auth Required:** Yes. Who can see the logged-in user's own watchlist: `[{"userId", "name", "shared", "follows"}]`. `shared` means shared in a chat message and not withdrawn; `follows` means the person follows the user.
+- **DELETE `/watchlist/viewers/{userId}`** & **DELETE `/api/watchlist/viewers/{userId}/`**
+  - **Auth Required:** Yes. Stops sharing the logged-in user's own watchlist with that person. **Response (`200`):** `{"stillHasAccess": false}`; `true` if the person can still see it by following. `404` if it was not shared with them. A later message with `sharedListType: "WATCHLIST"` shares it again.
 - **GET `/watchlist/{userId}/status/{status}`** & **GET `/api/watchlist/{userId}/status/{status}/`**
   - **Auth Required:** Same as `GET /watchlist/{userId}`. Trims/uppercases `status` (`400` if invalid).
   - **Response:** Bare JSON array of filtered `WatchlistDto` items.
@@ -260,7 +264,7 @@ Verified against the Spring Boot source files in `springboot-backend/movie-recom
   - **Auth Required:** Yes. Only the sender and the receiver of the message; anyone else gets `404`.
   - **PUT request:** `{"emoji": "🔥"}`, one of ❤️ 🔥 🍿 👏 😂 (`400` otherwise). Each person has at most one reaction per message, so this replaces an earlier one. **Response (`200`):** `{"messageId", "userId", "emoji"}`. **DELETE** removes one's own reaction (`204`, also if there is none).
 - **GET `/messages/state`** & **GET `/api/messages/state/`**
-  - **Auth Required:** Yes. What can change about messages that were already loaded, for the logged-in user's own conversations: `{"reactions": [{"messageId", "userId", "emoji"}], "readUpTo": {"<contactId>": <messageId>}}`. `readUpTo` is the last message from each contact that the logged-in user has read. The chat page polls it.
+  - **Auth Required:** Yes. What can change about messages that were already loaded, for the logged-in user's own conversations: `{"reactions": [{"messageId", "userId", "emoji"}], "readUpTo": {"<contactId>": <messageId>}, "withdrawnShares": [{"ownerId", "viewerId", "messageId"}]}`. `withdrawnShares` says up to which message a shared watchlist link no longer works; only the owner and the viewer get it. `readUpTo` is the last message from each contact that the logged-in user has read. The chat page polls it.
 - **POST `/messages/{messageId}/read`** & **POST `/api/messages/{messageId}/read/`**
   - **Auth Required:** Yes. Only the receiver of the message; anyone else gets `404`. Marks it and earlier messages from the same sender as read (`204`). The sender is not told.
 - **Sample cURL Commands:**

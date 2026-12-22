@@ -3,6 +3,7 @@ import urllib.error
 from unittest.mock import MagicMock, patch
 
 import django
+from django.contrib import admin
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.db import connection, connections
@@ -89,9 +90,48 @@ class AdminAPITests(TestCase):
         self.assertEqual(detail.data['totalRatings'], 1)
         self.assertEqual(detail.data['averageRating'], 5.0)
         self.assertEqual(len(detail.data['followedFriends']), 1)
-        self.assertEqual(len(detail.data['recentMessages']), 1)
+        self.assertEqual((detail.data['messagesSent'], detail.data['messagesReceived']), (1, 0))
         self.assertNotIn('password', str(detail.data))
         self.assertEqual(self.client.get('/admin/users/999999').status_code, 404)
+
+    def test_admins_see_message_counts_but_never_messages(self):
+        for sender, receiver in ((self.user1, self.user2), (self.user1, self.user2), (self.user2, self.user1)):
+            ChatMessage.objects.create(
+                sender=sender,
+                sender_name='SECRET-SENDER',
+                receiver=receiver,
+                receiver_name='SECRET-RECEIVER',
+                message='SECRET-TEXT',
+                shared_movie=self.movie1,
+                shared_movie_title='SECRET-MOVIE',
+                shared_movie_genre='SECRET-GENRE',
+                shared_movie_poster='SECRET-POSTER',
+                shared_list_type='SECRET-LIST',
+            )
+        uid1, uid2 = self.user1.user_id, self.user2.user_id
+        self._auth_as('adm1@example.com')
+
+        detail = self.client.get(f'/admin/users/{uid1}')
+        self.assertEqual((detail.data['messagesSent'], detail.data['messagesReceived']), (2, 1))
+        self.assertEqual(set(detail.data), {
+            'user', 'ratings', 'watchlist', 'followedFriends',
+            'messagesSent', 'messagesReceived', 'totalRatings', 'averageRating',
+        })
+        for url in (f'/admin/users/{uid1}', f'/api/admin/users/{uid1}/', '/admin/users', '/admin/stats', '/admin/health'):
+            resp = self.client.get(url)
+            self.assertEqual(resp.status_code, 200, url)
+            self.assertNotIn('SECRET', resp.content.decode(), url)
+        self.assertNotIn(self.user2.email, str(detail.data))
+
+        # The chat endpoints refuse admins too, and Django's admin site does not list messages
+        for url in (f'/messages/{uid1}/{uid2}', f'/messages/user/{uid1}', f'/api/messages/user/{uid1}/'):
+            self.assertEqual(self.client.get(url).status_code, 403, url)
+        self.assertFalse(admin.site.is_registered(ChatMessage))
+
+        # Users still read their own chats, and nothing stored was changed
+        self._auth_as('admu1@example.com')
+        own = self.client.get(f'/messages/{uid1}/{uid2}')
+        self.assertEqual([m['message'] for m in own.data], ['SECRET-TEXT'] * 3)
 
     def test_admin_health_reports_real_state(self):
         self.assertEqual(self.client.get('/admin/health').status_code, 401)

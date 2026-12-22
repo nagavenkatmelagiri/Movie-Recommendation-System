@@ -121,6 +121,17 @@ test("A4: the admin health cards show only what the server reported", async () =
   assert.equal(unchecked.match(/UNKNOWN/g).length, 3);
 });
 
+test("S-13: the admin user view shows message counts, never messages", async () => {
+  const { MessageCounts } = await vite.ssrLoadModule("/src/pages/AdminView/AdminView.jsx");
+  const html = renderToStaticMarkup(React.createElement(MessageCounts, { sent: 4, received: 0 }));
+  assert.match(html, /Messages sent: <strong>4<\/strong>/);
+  assert.match(html, /Messages received: <strong>0<\/strong>/);
+
+  const { readFileSync } = await import("node:fs");
+  const source = readFileSync(new URL("../src/pages/AdminView/AdminView.jsx", import.meta.url), "utf8");
+  assert.doesNotMatch(source, /recentMessages|sharedMovieTitle|senderId/);
+});
+
 test("A4: no invented ratings, presence or synopsis remain in the views", async () => {
   const { readFileSync } = await import("node:fs");
   const read = (file) => readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8");

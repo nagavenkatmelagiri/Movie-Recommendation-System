@@ -19,7 +19,6 @@ from apps.accounts.permissions import IsAdminRole
 from apps.accounts.serializers import UserProfileSerializer
 from apps.admin_api.serializers import AdminRoleUpdateSerializer, AdminUserSummarySerializer
 from apps.chat.models import ChatMessage
-from apps.chat.serializers import ChatMessageSerializer
 from apps.movies.ml_client import check_ml_service_health
 from apps.movies.models import Movie
 from apps.ratings.models import Rating
@@ -178,10 +177,10 @@ class AdminUserDetailView(APIView):
         friend_ids = Follow.objects.filter(follower_id=uid).values_list('following_id', flat=True)
         friends_qs = User.objects.filter(user_id__in=friend_ids).order_by('user_id')
 
-        recent_messages_qs = (
-            ChatMessage.objects.select_related('sender', 'receiver', 'shared_movie')
-            .filter(Q(sender_id=uid) | Q(receiver_id=uid))
-            .order_by('-created_at', '-id')[:15]
+        # Counts only: admins must not see message content or who a user talks to.
+        message_counts = ChatMessage.objects.aggregate(
+            sent=Count('id', filter=Q(sender_id=uid)),
+            received=Count('id', filter=Q(receiver_id=uid)),
         )
 
         return Response({
@@ -189,7 +188,8 @@ class AdminUserDetailView(APIView):
             'ratings': RatingSerializer(ratings_qs, many=True).data,
             'watchlist': WatchlistDtoSerializer(watchlist_qs, many=True).data,
             'followedFriends': UserProfileSerializer(friends_qs, many=True).data,
-            'recentMessages': ChatMessageSerializer(recent_messages_qs, many=True).data,
+            'messagesSent': message_counts['sent'],
+            'messagesReceived': message_counts['received'],
             'totalRatings': total_ratings,
             'averageRating': avg_rating,
         }, status=status.HTTP_200_OK)

@@ -3292,39 +3292,9 @@ body {
   color: var(--text-muted);
 }
 
-/* Messages Log */
-.user-messages-log {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.user-message-log-item {
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid var(--border-glass);
-  border-radius: 10px;
-  padding: 10px 14px;
-}
-
-.message-log-header {
-  display: flex;
-  justify-content: space-between;
-  font-size: 0.78rem;
-  color: var(--text-muted);
-  margin-bottom: 4px;
-}
-
-.message-log-body {
-  margin: 0;
-  font-size: 0.88rem;
-  color: #ffffff;
-}
-
-.message-log-shared-movie {
-  display: block;
-  font-size: 0.75rem;
-  color: #fbbf24;
-  margin-top: 4px;
+/* Message counts */
+.user-message-counts {
+  text-align: center;
 }
 
 .modal-empty-note {

@@ -12,6 +12,20 @@ import {
   updateAdminUserRole,
 } from "../../services/adminService";
 
+export function MessageCounts({ sent, received }) {
+  return (
+    <div className="user-message-counts">
+      <p>
+        Messages sent: <strong>{sent}</strong>
+      </p>
+      <p>
+        Messages received: <strong>{received}</strong>
+      </p>
+      <p className="modal-empty-note">Messages are private. Admins can see only how many there are.</p>
+    </div>
+  );
+}
+
 export default function AdminView() {
   const [stats, setStats] = useState(null);
   const [users, setUsers] = useState([]);
@@ -624,7 +638,7 @@ export default function AdminView() {
                 className={`modal-tab-btn ${activeUserModalTab === "MESSAGES" ? "active" : ""}`}
                 onClick={() => setActiveUserModalTab("MESSAGES")}
               >
-                💬 Chat Activity ({selectedUserDetail.recentMessages?.length || 0})
+                💬 Message Counts
               </button>
             </div>
 
@@ -687,28 +701,7 @@ export default function AdminView() {
               )}
 
               {activeUserModalTab === "MESSAGES" && (
-                <div className="user-messages-log">
-                  {(!selectedUserDetail.recentMessages || selectedUserDetail.recentMessages.length === 0) ? (
-                    <p className="modal-empty-note">No recent direct messages.</p>
-                  ) : (
-                    selectedUserDetail.recentMessages.map((m, idx) => (
-                      <div key={idx} className="user-message-log-item">
-                        <div className="message-log-header">
-                          <span>
-                            From <strong>User #{m.senderId}</strong> to <strong>User #{m.receiverId}</strong>
-                          </span>
-                          <span className="message-log-time">
-                            {m.createdAt ? new Date(m.createdAt).toLocaleString() : "Recent"}
-                          </span>
-                        </div>
-                        <p className="message-log-body">{m.message}</p>
-                        {m.sharedMovieTitle && (
-                          <span className="message-log-shared-movie">🎬 Shared: {m.sharedMovieTitle}</span>
-                        )}
-                      </div>
-                    ))
-                  )}
-                </div>
+                <MessageCounts sent={selectedUserDetail.messagesSent} received={selectedUserDetail.messagesReceived} />
               )}
             </div>
           </div>

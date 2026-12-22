@@ -65,6 +65,7 @@
 [DONE] A4 Honest information: unrated movies report `0.0` ("Not rated"); posters and trailers need an exact title and year match, with no fallback trailer; `GET /admin/health` runs real checks; removed "Active now" and invented overviews
 [DONE] A5 Data loss and server errors: Quick Add and chat "Save to Watchlist" use the non-destructive endpoint; the movie dialog loads the saved status and notes; buttons for a deleted shared movie are disabled; token refresh for a deleted user returns `401`; NUL characters in movie search return `400`
 [DONE] C1 Movie import: `python manage.py import_movielens [--path DIR] [--dry-run]` adds the MovieLens 1M movies, matched on `movielens_id`, without importing MovieLens users or ratings; the admin Add Movie form accepts an optional, unique MovieLens ID; ML settings documented in both `.env.example` files
+[DONE] S-13 Message privacy: `GET /admin/users/{userId}` returns `messagesSent` and `messagesReceived` instead of `recentMessages`; no admin endpoint returns message text, shared content or who a user talks to
 
 ## NOT YET MIGRATED
 

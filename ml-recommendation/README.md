@@ -91,5 +91,15 @@ curl -X POST http://127.0.0.1:8001/recommend/profile \
 cd ml-recommendation
 venv/bin/python -m pytest -v        # Windows: .\venv\Scripts\python.exe -m pytest -v
 ```
+## Check the Quality
+This needs the real dataset, so it is not part of the tests. It takes under a minute and gives the same numbers every time:
+```bash
+cd ml-recommendation
+venv/bin/python -m evaluation.quality_check        # Windows: .\venv\Scripts\python.exe -m evaluation.quality_check
+```
+It reports precision@10 for personalized recommendations next to simply recommending the most popular films, and how many mood results have a fitting genre (moods are in `evaluation/mood_cases.py`).
+
+Results on 22 December 2026 with the default seed: precision@10 is **0.205** for the recommender and 0.105 for the most popular films. The fixed moods average 100% fitting genres; the earlier text matching averaged 43%. Mood search works with genres itself, so that figure shows the mood is honoured, not that people like the films.
+
 ## Django Tests
 `django-backend/apps/movies/tests_ml_live.py` also runs Django against this service on a small synthetic dataset. It uses this virtual environment, or the Python named in `ML_TEST_PYTHON`.

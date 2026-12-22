@@ -67,7 +67,7 @@
 [DONE] C1 Movie import: `python manage.py import_movielens [--path DIR] [--dry-run]` adds the MovieLens 1M movies, matched on `movielens_id`, without importing MovieLens users or ratings; the admin Add Movie form accepts an optional, unique MovieLens ID; ML settings documented in both `.env.example` files
 [DONE] S-13 Message privacy: `GET /admin/users/{userId}` returns `messagesSent` and `messagesReceived` instead of `recentMessages`; no admin endpoint returns message text, shared content or who a user talks to
 [DONE] C2 Recommendation speed and memory: the FastAPI service loads its model in the background at startup and uses sparse matrices with unchanged results; while it loads, Django returns `503` with a "warming up" message and the dashboard shows it; ML packages are pinned; `tests_ml_live.py` runs Django and the service together
-[DONE] B1 Chat and social: the inbox lists everyone the user exchanged messages with, with unread counts kept in the browser (no read state is stored on the server); new messages arrive by polling `GET /messages/user/{id}?afterId=`; a watchlist shared in a message can be read by its receiver without following; "Message" no longer follows; `isFollowing()` returns the real value
+[DONE] B1 Chat and social: the inbox lists everyone the user exchanged messages with, with unread counts; new messages arrive by polling `GET /messages/user/{id}?afterId=`; a watchlist shared in a message can be read by its receiver without following; "Message" no longer follows; `isFollowing()` returns the real value
 [DONE] B2 Search, paging and errors: "The Matrix" finds "Matrix, The (1999)"; `GET /movies` gained `keyword`, `minYear` and `minRating`; the Movies page, admin catalog and chat movie picker load one page at a time from the server; failed requests show an error with a retry
 [DONE] B3 Phone layout: no page scrolls sideways at 375 px; below 1080 px the navigation is a keyboard-accessible menu
 [DONE] B4 Browser tests: `npm run test:e2e` in react-frontend runs the site in a real browser with a temporary database (see react-frontend/README.md)
@@ -76,6 +76,7 @@
 [DONE] Chat reactions are saved: new table `message_reactions` (migration `chat.0005`), one reaction per person per message
 [DONE] Read status is kept on the server: new table `chat_read_states` (migration `chat.0006`); messages from before the migration count as read
 [DONE] Owners can see who has access to their watchlist and stop sharing it: new table `watchlist_share_withdrawals` (migration `watchlist.0003`)
+[DONE] E Production: environment-driven settings that refuse unsafe values, HTTPS, HSTS, content security policies, console logging, a token refresh limit, Django Dockerfile with Gunicorn and WhiteNoise, corrected `docker-compose.yml` (the images have not been built yet), `VITE_API_BASE_URL` used in the browser, new README files
 
 ## NOT YET MIGRATED
 

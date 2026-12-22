@@ -1,29 +1,32 @@
-# Getting Started with Create React App
+# MovieZone website (React)
 
-This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
+Set up the whole project with the [main README](../README.md). This file covers the website only.
 
-## Available Scripts
+| Command | What it does |
+|---|---|
+| `npm ci` | Installs the packages |
+| `npm run dev` | Starts the website at http://localhost:5173 |
+| `npm test` | Runs the fast tests |
+| `npm run test:e2e` | Runs the browser tests (see below) |
+| `npm run build` | Builds the website into `dist/` |
 
-In the project directory, you can run:
+## Settings
 
-### `npm start`
+Set these as environment variables or in `react-frontend/.env`. Visitors can see both values, so
+never put a secret here.
 
-Runs the app in the development mode.\
-Open [http://localhost:3000](http://localhost:3000) to view it in your browser.
+- `VITE_API_BASE_URL`: the address of Django, without a path. Development uses
+  `http://localhost:8000` if it is missing; `npm run build` stops instead.
+- `VITE_TMDB_API_KEY`: optional, for posters and trailers from TMDB.
 
-The page will reload when you make changes.\
-You may also see any lint errors in the console.
+`nginx.conf` is used by the Docker image. Its content security policy lists every host the website
+may contact, so add new ones there. The browser tests use the same policy.
 
-### `npm test`
-
-Launches the test runner in the interactive watch mode.\
-See the section about [running tests](https://facebook.github.io/create-react-app/docs/running-tests) for more information.
-
-### `npm run test:e2e` (browser tests)
+## Browser tests
 
 Runs the whole site in a real browser. One command does everything: it creates a temporary
-PostgreSQL database with a small made-up catalog, starts Django, the recommendation service and
-the frontend on free ports, runs the tests in `e2e/`, then stops the servers and drops the database.
+PostgreSQL database with a small made-up catalog, builds the website for production, starts it, Django and the
+recommendation service on free ports, runs the tests in `e2e/`, then stops the servers and drops the database.
 It refuses to use any database whose name does not start with `moviezone_e2e_`.
 
 It needs:
@@ -35,53 +38,3 @@ It needs:
 
 Playwright arguments go after `--`, for example `npm run test:e2e -- -g "chat"` or
 `npm run test:e2e -- --headed --workers 1`. Screenshots of failures are in `e2e/test-results/`.
-
-### `npm run build`
-
-Builds the app for production to the `build` folder.\
-It correctly bundles React in production mode and optimizes the build for the best performance.
-
-The build is minified and the filenames include the hashes.\
-Your app is ready to be deployed!
-
-See the section about [deployment](https://facebook.github.io/create-react-app/docs/deployment) for more information.
-
-### `npm run eject`
-
-**Note: this is a one-way operation. Once you `eject`, you can't go back!**
-
-If you aren't satisfied with the build tool and configuration choices, you can `eject` at any time. This command will remove the single build dependency from your project.
-
-Instead, it will copy all the configuration files and the transitive dependencies (webpack, Babel, ESLint, etc) right into your project so you have full control over them. All of the commands except `eject` will still work, but they will point to the copied scripts so you can tweak them. At this point you're on your own.
-
-You don't have to ever use `eject`. The curated feature set is suitable for small and middle deployments, and you shouldn't feel obligated to use this feature. However we understand that this tool wouldn't be useful if you couldn't customize it when you are ready for it.
-
-## Learn More
-
-You can learn more in the [Create React App documentation](https://facebook.github.io/create-react-app/docs/getting-started).
-
-To learn React, check out the [React documentation](https://reactjs.org/).
-
-### Code Splitting
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/code-splitting](https://facebook.github.io/create-react-app/docs/code-splitting)
-
-### Analyzing the Bundle Size
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size](https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size)
-
-### Making a Progressive Web App
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app](https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app)
-
-### Advanced Configuration
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/advanced-configuration](https://facebook.github.io/create-react-app/docs/advanced-configuration)
-
-### Deployment
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/deployment](https://facebook.github.io/create-react-app/docs/deployment)
-
-### `npm run build` fails to minify
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify](https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify)

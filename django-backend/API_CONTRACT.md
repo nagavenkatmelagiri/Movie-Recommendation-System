@@ -54,7 +54,7 @@ Verified against the Spring Boot source files in `springboot-backend/movie-recom
       "refreshToken": "<rotated-refresh-jwt>"
     }
     ```
-  - **Behavior:** Validates refresh token, rejects expired/blacklisted/access tokens and tokens of deleted or deactivated users (`401`), rotates refresh token (`ROTATE_REFRESH_TOKENS=True`), and blacklists the previous refresh token (`BLACKLIST_AFTER_ROTATION=True`).
+  - **Behavior:** Validates refresh token, rejects expired/blacklisted/access tokens and tokens of deleted or deactivated users (`401`), rotates refresh token (`ROTATE_REFRESH_TOKENS=True`), and blacklists the previous refresh token (`BLACKLIST_AFTER_ROTATION=True`). More than 60 refreshes a minute from one address return `429`.
 - **POST `/auth/logout`** & **POST `/api/auth/logout/`**
   - **Auth Required:** Yes (`Authorization: Bearer <access-jwt>`)
   - **Request:** `{"refreshToken": "<refresh-jwt>"}` (alias `refresh` also accepted)
@@ -79,22 +79,22 @@ Verified against the Spring Boot source files in `springboot-backend/movie-recom
 - **Sample cURL Commands:**
   ```bash
   # Register
-  curl -X POST http://localhost:8080/auth/register -H "Content-Type: application/json" \
+  curl -X POST http://localhost:8000/auth/register -H "Content-Type: application/json" \
     -d '{"name":"John Doe","email":"john@example.com","password":"StrongPassword!2026"}'
 
   # Login
-  curl -X POST http://localhost:8080/auth/login -H "Content-Type: application/json" \
+  curl -X POST http://localhost:8000/auth/login -H "Content-Type: application/json" \
     -d '{"email":"john@example.com","password":"StrongPassword!2026"}'
 
   # Profile
-  curl http://localhost:8080/auth/me -H "Authorization: Bearer <ACCESS_TOKEN>"
+  curl http://localhost:8000/auth/me -H "Authorization: Bearer <ACCESS_TOKEN>"
 
   # Refresh
-  curl -X POST http://localhost:8080/auth/refresh -H "Content-Type: application/json" \
+  curl -X POST http://localhost:8000/auth/refresh -H "Content-Type: application/json" \
     -d '{"refreshToken":"<REFRESH_TOKEN>"}'
 
   # Logout
-  curl -X POST http://localhost:8080/auth/logout -H "Authorization: Bearer <ACCESS_TOKEN>" \
+  curl -X POST http://localhost:8000/auth/logout -H "Authorization: Bearer <ACCESS_TOKEN>" \
     -H "Content-Type: application/json" -d '{"refreshToken":"<REFRESH_TOKEN>"}'
   ```
 
@@ -150,19 +150,19 @@ Verified against the Spring Boot source files in `springboot-backend/movie-recom
 - **Sample cURL Commands:**
   ```bash
   # List / Filter movies (bare array)
-  curl "http://localhost:8080/movies?genre=Sci-Fi&releaseYear=2014&sort=RATING_DESC"
+  curl "http://localhost:8000/movies?genre=Sci-Fi&releaseYear=2014&sort=RATING_DESC"
 
   # Movie details & average rating
-  curl http://localhost:8080/movies/1
-  curl http://localhost:8080/movies/1/average-rating
+  curl http://localhost:8000/movies/1
+  curl http://localhost:8000/movies/1/average-rating
 
   # Trending movies
-  curl http://localhost:8080/movies/trending
+  curl http://localhost:8000/movies/trending
 
   # Admin create & delete movie
-  curl -X POST http://localhost:8080/admin/movies -H "Authorization: Bearer <ADMIN_TOKEN>" \
+  curl -X POST http://localhost:8000/admin/movies -H "Authorization: Bearer <ADMIN_TOKEN>" \
     -H "Content-Type: application/json" -d '{"title":"Dune","genre":"Sci-Fi","releaseYear":2021}'
-  curl -X DELETE http://localhost:8080/admin/movies/1 -H "Authorization: Bearer <ADMIN_TOKEN>"
+  curl -X DELETE http://localhost:8000/admin/movies/1 -H "Authorization: Bearer <ADMIN_TOKEN>"
   ```
 
 ### 1.3 RatingController (`/ratings` and `/api/ratings`)
@@ -219,16 +219,16 @@ Verified against the Spring Boot source files in `springboot-backend/movie-recom
 - **Sample cURL Commands:**
   ```bash
   # Rate a movie
-  curl -X POST http://localhost:8080/ratings -H "Authorization: Bearer <TOKEN>" \
+  curl -X POST http://localhost:8000/ratings -H "Authorization: Bearer <TOKEN>" \
     -H "Content-Type: application/json" -d '{"movie":{"movieId":1},"score":5,"reviewText":"Awesome"}'
 
   # Save / update watchlist
-  curl -X POST http://localhost:8080/watchlist -H "Authorization: Bearer <TOKEN>" \
+  curl -X POST http://localhost:8000/watchlist -H "Authorization: Bearer <TOKEN>" \
     -H "Content-Type: application/json" -d '{"movieId":1,"status":"WATCHING","notes":"Halfway"}'
 
   # Get watchlist & delete entry
-  curl http://localhost:8080/watchlist/1 -H "Authorization: Bearer <TOKEN>"
-  curl -X DELETE http://localhost:8080/watchlist/1/1 -H "Authorization: Bearer <TOKEN>"
+  curl http://localhost:8000/watchlist/1 -H "Authorization: Bearer <TOKEN>"
+  curl -X DELETE http://localhost:8000/watchlist/1/1 -H "Authorization: Bearer <TOKEN>"
   ```
 
 ### 1.5 FollowController (`/follow` and `/api/follow`)
@@ -270,13 +270,13 @@ Verified against the Spring Boot source files in `springboot-backend/movie-recom
 - **Sample cURL Commands:**
   ```bash
   # Follow & check friends
-  curl -X POST http://localhost:8080/follow/1/2 -H "Authorization: Bearer <TOKEN>"
-  curl http://localhost:8080/follow/friends/1 -H "Authorization: Bearer <TOKEN>"
+  curl -X POST http://localhost:8000/follow/1/2 -H "Authorization: Bearer <TOKEN>"
+  curl http://localhost:8000/follow/friends/1 -H "Authorization: Bearer <TOKEN>"
 
   # Send message & read conversation
-  curl -X POST http://localhost:8080/messages -H "Authorization: Bearer <TOKEN>" \
+  curl -X POST http://localhost:8000/messages -H "Authorization: Bearer <TOKEN>" \
     -H "Content-Type: application/json" -d '{"receiverId":2,"message":"Watch this!","sharedMovieId":1}'
-  curl http://localhost:8080/messages/1/2 -H "Authorization: Bearer <TOKEN>"
+  curl http://localhost:8000/messages/1/2 -H "Authorization: Bearer <TOKEN>"
   ```
 
 ### 1.7 RecommendationController (`/ml` and `/api/ml`) *(Implemented in Phase 7 / Hardened in Phase 7.1)*
@@ -328,11 +328,11 @@ Verified against the Spring Boot source files in `springboot-backend/movie-recom
   - All production administrator role changes and user deletions **must** go through the guarded Admin API or an explicitly audited operational procedure (a database-level trigger is intentionally not added without a separate design review).
 - **Sample cURL Commands:**
   ```bash
-  curl http://localhost:8080/admin/stats -H "Authorization: Bearer <ADMIN_TOKEN>"
-  curl http://localhost:8080/admin/users -H "Authorization: Bearer <ADMIN_TOKEN>"
-  curl -X PUT http://localhost:8080/admin/users/2/role -H "Authorization: Bearer <ADMIN_TOKEN>" \
+  curl http://localhost:8000/admin/stats -H "Authorization: Bearer <ADMIN_TOKEN>"
+  curl http://localhost:8000/admin/users -H "Authorization: Bearer <ADMIN_TOKEN>"
+  curl -X PUT http://localhost:8000/admin/users/2/role -H "Authorization: Bearer <ADMIN_TOKEN>" \
     -H "Content-Type: application/json" -d '{"role":"ADMIN"}'
-  curl -X DELETE http://localhost:8080/admin/users/2 -H "Authorization: Bearer <ADMIN_TOKEN>"
+  curl -X DELETE http://localhost:8000/admin/users/2 -H "Authorization: Bearer <ADMIN_TOKEN>"
   ```
 
 ### 1.10 User / Movie Deletion & Foreign-Key Differences

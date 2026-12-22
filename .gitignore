@@ -1,6 +1,7 @@
 # Frontend dependencies and build output
 node_modules/
 build/
+react-frontend/dist/
 coverage/
 
 # Backend build output

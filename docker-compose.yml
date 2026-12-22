@@ -30,28 +30,7 @@ services:
     ports:
       - "8000:8000"
 
-  # 3. Spring Boot REST API Gateway
-  backend:
-    build:
-      context: ./springboot-backend/movie-recommendation
-      dockerfile: Dockerfile
-    container_name: moviezone-backend
-    restart: always
-    environment:
-      DB_URL: jdbc:postgresql://postgres:5432/movie_recommendation
-      DB_USERNAME: postgres
-      DB_PASSWORD: postgres
-      ML_SERVICE_URL: http://ml-service:8000
-      CORS_ALLOWED_ORIGINS: http://localhost:5173,http://localhost:3000,http://localhost:80,http://localhost
-    ports:
-      - "8080:8080"
-    depends_on:
-      postgres:
-        condition: service_healthy
-      ml-service:
-        condition: service_started
-
-  # 4. React Vite Web UI (Nginx)
+  # 3. React Vite Web UI (Nginx)
   frontend:
     build:
       context: ./react-frontend
@@ -60,8 +39,6 @@ services:
     restart: always
     ports:
       - "5173:80"
-    depends_on:
-      - backend
 
 volumes:
   postgres_data:

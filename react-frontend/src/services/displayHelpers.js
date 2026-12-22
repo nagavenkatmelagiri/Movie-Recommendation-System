@@ -28,5 +28,6 @@ export function formatMatchBadge(movie) {
   if (!Number.isFinite(num) || num < 0) {
     return "Recommended for you";
   }
+  if (num === 0) return "Popular pick";
   return `${Math.round(num)}% MATCH`;
 }

@@ -221,8 +221,14 @@ test("recommendations and mood search come from the real service", async ({ page
 
   await page.getByPlaceholder(/Fast-paced sci-fi/).fill("sci-fi");
   await page.getByRole("button", { name: /Find Movies/ }).click();
-  await expect(page.locator(".ai-movie-card")).toHaveCount(8);
+  // Only two films in this catalog fit, and nothing else fills the gap
+  await expect(page.locator(".ai-movie-card")).toHaveCount(2);
   await expect(page.locator(".ai-results-grid")).toContainText("Blade Runner");
+  await expect(page.locator(".ai-match-badge").first()).toHaveText("100% MATCH");
+  await page.getByPlaceholder(/Fast-paced sci-fi/).fill("something good");
+  await page.getByRole("button", { name: /Find Movies/ }).click();
+  await expect(page.getByText("No film matched your request. Popular picks instead")).toBeVisible();
+  await expect(page.locator(".ai-match-badge").first()).toHaveText("Popular pick");
 });
 
 test("when recommendations are down, the dashboard says so and recovers", async ({ page, request }) => {

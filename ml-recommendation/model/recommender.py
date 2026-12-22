@@ -10,6 +10,8 @@ import pandas as pd
 from scipy import sparse
 from sklearn.feature_extraction.text import CountVectorizer, TfidfVectorizer
 
+from model.moods import GENERIC_WORDS, MoodRequest, read_request, words_of
+
 logger = logging.getLogger("ml_service.model")
 
 NEIGHBOURS = 10
@@ -34,11 +36,9 @@ class RecommenderArtifacts:
     user_ratings: sparse.csr_matrix
     user_norms: np.ndarray
     genre_matrix: sparse.csr_matrix
-    text_vectorizer: CountVectorizer
-    text_counts: sparse.csc_matrix
-    text_document_frequency: np.ndarray
-    text_idf: np.ndarray
-    text_squared_norms: np.ndarray
+    genre_flags: dict[str, np.ndarray]
+    title_vectorizer: CountVectorizer
+    title_words: sparse.csc_matrix
 
 
 _MODEL_LOCK = threading.Lock()
@@ -113,12 +113,13 @@ def _build_artifacts(ratings_path: Path, movies_path: Path) -> RecommenderArtifa
     # Rows are L2-normalised, so a dot product is a cosine similarity.
     genre_matrix = TfidfVectorizer().fit_transform(movies["genres_str"])
 
-    # Word counts for mood search. The prompt counts as one more document, as it always has,
-    # so the number of documents is len(movies) + 1. See _prompt_similarities.
-    text_vectorizer = CountVectorizer()
-    text_counts = text_vectorizer.fit_transform(movies["title"] + " " + movies["genres_str"]).tocsc()
-    document_frequency = np.diff(text_counts.indptr)
-    idf = _smooth_idf(document_frequency, len(movies) + 1)
+    # Mood search looks up genres and title words
+    genre_flags = {
+        genre: movies["genres"].map(lambda genres: genre in genres).to_numpy(dtype=float)
+        for genre in sorted(set(movies["genres"].explode()))
+    }
+    title_vectorizer = CountVectorizer(analyzer=words_of, binary=True)
+    title_words = title_vectorizer.fit_transform(movies["title"]).tocsc()
 
     return RecommenderArtifacts(
         movies=movies,
@@ -129,11 +130,9 @@ def _build_artifacts(ratings_path: Path, movies_path: Path) -> RecommenderArtifa
         user_ratings=user_ratings,
         user_norms=np.sqrt(user_ratings.multiply(user_ratings).sum(axis=1)).A1,
         genre_matrix=genre_matrix,
-        text_vectorizer=text_vectorizer,
-        text_counts=text_counts,
-        text_document_frequency=document_frequency,
-        text_idf=idf,
-        text_squared_norms=text_counts.multiply(text_counts) @ (idf**2),
+        genre_flags=genre_flags,
+        title_vectorizer=title_vectorizer,
+        title_words=title_words,
     )
 
 
@@ -281,59 +280,103 @@ def search_movies(query: str, limit: int = 30) -> list[dict[str, Any]]:
     return _movie_records(state, np.flatnonzero(title_match | genre_match)[:limit])
 
 
-def _smooth_idf(document_frequency: Any, documents: int) -> Any:
-    """scikit-learn's default smoothed inverse document frequency."""
-    return np.log((1 + documents) / (1 + document_frequency)) + 1
-
-
-def _prompt_similarities(state: RecommenderArtifacts, query: str) -> np.ndarray:
-    """
-    TF-IDF cosine similarity between the prompt and every movie. The result equals fitting
-    TfidfVectorizer on [prompt] + movies, but only the words in the prompt need updating.
-    """
-    words, counts = np.unique(state.text_vectorizer.build_analyzer()(query), return_counts=True)
-    documents = len(state.movies) + 1
-    dots = np.zeros(len(state.movies))
-    squared_norms = state.text_squared_norms.copy()
-    query_squared_norm = 0.0
-
-    for word, count in zip(words, counts):
-        column = state.text_vectorizer.vocabulary_.get(word)
-        frequency = 0 if column is None else state.text_document_frequency[column]
-        idf = _smooth_idf(frequency + 1, documents)
-        query_squared_norm += (count * idf) ** 2
+def _title_has(state: RecommenderArtifacts, word: str) -> np.ndarray:
+    """1.0 for each movie with the word, or its plural or singular, in the title."""
+    found = np.zeros(len(state.movies))
+    for form in {word, f"{word}s", word[:-1] if len(word) > 3 and word.endswith("s") else word}:
+        column = state.title_vectorizer.vocabulary_.get(form)
         if column is not None:
-            word_counts = state.text_counts[:, [column]].toarray().ravel()
-            dots += count * word_counts * idf**2
-            squared_norms += word_counts**2 * (idf**2 - state.text_idf[column] ** 2)
+            found = np.maximum(found, state.title_words[:, [column]].toarray().ravel())
+    return found
 
-    norms = np.sqrt(squared_norms * query_squared_norm)
-    return np.divide(dots, norms, out=np.zeros_like(dots), where=dots > 0)
+
+def _mood_matches(state: RecommenderArtifacts, request: MoodRequest) -> np.ndarray:
+    """
+    How much of the request each movie satisfies, from 0 to 1: the average over its meaningful
+    words. A word is satisfied by a genre it stands for, or by appearing in the title.
+    """
+    matches = np.zeros(len(state.movies))
+    if not request.terms and request.decade is not None:
+        matches += 1  # "90s movies": the decade below is the whole request
+    for term, genres in request.terms:
+        satisfied = np.zeros(len(state.movies))
+        for genre, weight in (genres or {}).items():
+            satisfied = np.maximum(satisfied, weight * state.genre_flags.get(genre, 0))
+        if genres is None:
+            satisfied = _title_has(state, term)
+        matches += satisfied / len(request.terms)
+
+    # A title word alone does not make a film fit the mood that was asked for
+    wanted = {genre for _, genres in request.terms for genre in genres or {}}
+    if wanted:
+        matches *= np.maximum.reduce([state.genre_flags.get(g, np.zeros(len(matches))) for g in sorted(wanted)])
+    for genre in request.spoilers:
+        matches *= 1 - 0.5 * state.genre_flags.get(genre, 0)
+    matches *= _wanted_only(state, request)
+    if request.decade is not None:
+        years = state.movies["releaseYear"].to_numpy()
+        matches *= (years >= request.decade) & (years < request.decade + 10)
+    return matches
+
+
+def _wanted_only(state: RecommenderArtifacts, request: MoodRequest) -> np.ndarray:
+    """0.0 for each movie with a genre the request rules out ("not scary"), otherwise 1.0."""
+    keep = np.ones(len(state.movies))
+    for genre in request.unwanted:
+        keep *= 1 - state.genre_flags.get(genre, 0)
+    return keep
+
+
+def _title_matches(state: RecommenderArtifacts, prompt: str) -> np.ndarray:
+    """1.0 for each movie whose title contains the whole request, such as "star wars"."""
+    words = words_of(prompt)
+    phrase = f" {' '.join(words)} "
+    if len(words) < 2 or GENERIC_WORDS.issuperset(words):
+        return np.zeros(len(state.movies))
+    return np.array([phrase in f" {' '.join(words_of(title))} " for title in state.movies["title"]], dtype=float)
 
 
 def recommend_by_prompt(prompt: str, top_n: int = 8) -> list[dict[str, Any]]:
     """
-    TF-IDF cosine similarity + popularity ranking (non-LLM).
-    matchScore is round(tfidf_cosine_similarity * 100) in 0..100 (0 when no textual overlap).
-    averageRating is 0.0 when no MovieLens ratings exist for a movie.
+    Movies for a mood, from the word list in model/moods.py (no language model).
+    matchScore (0..100) is the share of the request that the movie satisfies. Movies that
+    satisfy none of it are left out, so there may be fewer than top_n. Only when no movie
+    matches at all are popular movies returned, labelled as such with matchScore 0.
     """
     query = str(prompt or "").strip()
     if not query:
         return []
 
     state = get_model_state()
-    similarities = _prompt_similarities(state, query)
-    rank_scores = np.round(similarities * 0.75 + state.popularity * 0.25, 12)
-    ranked = np.lexsort((state.movie_ids, -rank_scores))[:top_n]
+    request = read_request(query)
+    matches = np.maximum(_mood_matches(state, request), _title_matches(state, query))
+    matched = bool(matches.any())
+
+    # Popularity orders movies that fit about equally well
+    rank_scores = np.round(matches * 0.85 + np.sqrt(state.popularity) * 0.15, 12)
+    ranked = np.lexsort((state.movie_ids, -rank_scores))
+    allowed = matches if matched else _wanted_only(state, request)
+    ranked = ranked[allowed[ranked] > 0][:top_n]
 
     short_prompt = query[:30] + ("..." if len(query) > 30 else "")
     results = _movie_records(state, ranked)
-    for item, similarity in zip(results, similarities[ranked]):
-        # Honest matchScore directly from TF-IDF cosine similarity (0..100, 0 when no match)
-        item["matchScore"] = max(0, min(100, int(round(float(similarity) * 100))))
+    for item, match in zip(results, matches[ranked]):
+        item["matchScore"] = max(1, int(round(float(match) * 100))) if matched else 0
         item["rationale"] = (
-            f'Matches prompt keywords (TF-IDF): "{short_prompt}"'
-            if similarity > 0
-            else f'Popularity-ranked fallback (no keyword match for "{short_prompt}")'
+            _reasons(item, request) if matched else f'Popular pick: no movie matched "{short_prompt}"'
         )
     return results
+
+
+def _reasons(item: dict[str, Any], request: MoodRequest) -> str:
+    title = set(words_of(item["title"]))
+    genres = [g for g in item["genres"] if any(g in (wanted or {}) for _, wanted in request.terms)]
+    words = [t for t, wanted in request.terms if wanted is None and title & {t, f"{t}s", t.removesuffix("s")}]
+    parts = []
+    if genres:
+        parts.append(f"Fits your mood: {', '.join(genres)}")
+    if words:
+        parts.append(f"Title has: {', '.join(words)}")
+    if request.decade is not None:
+        parts.append(f"From the {request.decade}s")
+    return ". ".join(parts) or "Title matches your search"

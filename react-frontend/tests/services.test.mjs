@@ -391,7 +391,7 @@ test("D2: displayHelpers formats zero/missing/real average ratings and matchScor
   assert.equal(displayHelpers.formatMatchBadge({ movieId: 1 }), "Recommended for you");
   assert.equal(displayHelpers.formatMatchBadge({ movieId: 1, matchScore: null }), "Recommended for you");
   assert.equal(displayHelpers.formatMatchBadge({ movieId: 1, matchScore: 91 }), "91% MATCH");
-  assert.equal(displayHelpers.formatMatchBadge({ movieId: 1, matchScore: 0 }), "0% MATCH");
+  assert.equal(displayHelpers.formatMatchBadge({ movieId: 1, matchScore: 0 }), "Popular pick");
 
   // Source verification: no fabricated 3.8, 4.2, or 98 - idx * 2 in DashboardView, MoviesView, MovieDetailModal
   const dashSrc = fs.readFileSync(path.resolve("src/pages/DashboardView/DashboardView.jsx"), "utf8");

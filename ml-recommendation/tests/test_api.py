@@ -222,7 +222,7 @@ def test_ai_recommend_zero_similarity_and_missing_ratings_integrity(client, samp
     assert len(zero_data) == 5
     for item in zero_data:
         assert item["matchScore"] == 0
-        assert "Popularity-ranked fallback" in item["rationale"]
+        assert item["rationale"].startswith("Popular pick")
         # Movie 5 has no ratings -> must be 0.0, never fabricated 4.2
         if item["movieId"] == 5:
             assert item["averageRating"] == 0.0

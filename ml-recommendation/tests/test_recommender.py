@@ -69,16 +69,6 @@ def test_legacy_user_recommendations_match_direct_calculation(dataset):
     assert recommender.hybrid_recommend(41) == []
 
 
-@pytest.mark.parametrize("prompt", ["comedy", "film film war 1999", "sci-fi on the moon with unknownword", "zzz", "!!!"])
-def test_mood_scores_equal_a_text_model_fitted_with_the_prompt(dataset, prompt):
-    movies, _ = dataset
-    corpus = [prompt] + [f"{t} {g.replace('|', ' ')}" for t, g in movies.values()]
-    matrix = TfidfVectorizer().fit_transform(corpus)
-    expected = cosine_similarity(matrix[:1], matrix[1:]).ravel()
-    got = recommender._prompt_similarities(recommender.get_model_state(), prompt)
-    np.testing.assert_allclose(got, expected, atol=1e-12)
-
-
 def test_mood_search_does_not_refit_the_text_model(dataset, monkeypatch):
     def refuse(*args, **kwargs):
         raise AssertionError("the text model was fitted during a request")

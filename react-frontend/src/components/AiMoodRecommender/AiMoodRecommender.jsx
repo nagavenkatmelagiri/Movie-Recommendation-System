@@ -87,7 +87,10 @@ export default function AiMoodRecommender({ onSelectMovie, onAiResults }) {
       {aiMatches.length > 0 && (
         <div className="ai-results-section">
           <h3>
-            ✨ Recommended For Your Mood <span className="results-count">({aiMatches.length} movies)</span>
+            {aiMatches.every((movie) => movie.matchScore === 0)
+              ? "No film matched your request. Popular picks instead"
+              : "✨ Recommended For Your Mood"}{" "}
+            <span className="results-count">({aiMatches.length} {aiMatches.length === 1 ? "movie" : "movies"})</span>
           </h3>
           <div className="ai-results-grid">
             {aiMatches.map((movie) => {

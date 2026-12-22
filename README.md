@@ -64,7 +64,11 @@ PowerShell and start in this folder. On Linux and macOS, use `venv/bin/python` i
 
 ## Run
 
-Start each part in its own terminal, then open http://localhost:5173.
+On Windows, double-click `start-site.cmd`. It starts all three parts in windows of their own and opens
+http://localhost:5180. Close the windows to stop the site. It uses ports 5180, 8180 and 8001, so
+another program on 5173 or 8000 cannot get in the way.
+
+Or start each part in its own terminal, then open http://localhost:5173.
 
 ```powershell
 cd ml-recommendation; .\venv\Scripts\python.exe -m uvicorn api.app:app --host 127.0.0.1 --port 8001

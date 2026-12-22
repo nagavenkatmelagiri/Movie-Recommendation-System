@@ -51,8 +51,6 @@ class ChatMessage(models.Model):
 class MessageReaction(models.Model):
     """One person's emoji on one message. Choosing another emoji replaces it."""
 
-    EMOJIS = ('❤️', '🔥', '🍿', '👏', '😂')
-
     id = models.BigAutoField(primary_key=True)
     message = models.ForeignKey(ChatMessage, on_delete=models.CASCADE, related_name='reactions')
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='message_reactions')

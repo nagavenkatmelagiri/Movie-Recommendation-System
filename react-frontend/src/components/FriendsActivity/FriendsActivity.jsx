@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef } from "react";
+import React, { useEffect, useLayoutEffect, useState, useRef } from "react";
 import { extractApiErrorMessage } from "../../services/apiConfig";
 import useMovieSearch from "../../hooks/useMovieSearch";
 import { getMovieById } from "../../services/movieService";
@@ -18,18 +18,53 @@ import {
   splitGenres,
   STATUS_LABELS,
 } from "../../services/displayHelpers";
+import { emojiName, insertAt, isEmojiOnly, QUICK_REACTIONS } from "../../services/emojis";
 import { buildContacts, getConversationWith, mergeMessages } from "../../services/inbox";
 import { startPolling } from "../../services/polling";
 import { getSharedMovie } from "../../services/sharedMovie";
 import Avatar from "../Common/Avatar";
+import Dialog from "../Common/Dialog";
 import Icon from "../Common/Icon";
 import LoadError from "../Common/LoadError";
 import Toast from "../Common/Toast";
+import EmojiPicker from "../EmojiPicker/EmojiPicker";
 import MovieDetailModal from "../MovieDetailModal/MovieDetailModal";
 
 const POLL_INTERVAL_MS = 5000;
 // Ask again for the last few IDs too, in case a message was saved slightly out of order.
 const POLL_ID_OVERLAP = 20;
+const LONG_PRESS_MS = 450;
+
+const shorten = (text = "") => {
+  const letters = Array.from(text);
+  return letters.length > 30 ? `${letters.slice(0, 30).join("")}…` : text;
+};
+
+/** Who reacted to a message, for people who can't point at the emoji. */
+function ReactionList({ reactions, userId, name, onRemove, onClose }) {
+  return (
+    <Dialog labelledBy="reactions-title" className="dialog-small" onClose={onClose}>
+      <div className="dialog-body">
+        <h2 id="reactions-title">Reactions</h2>
+        <ul className="ig-reaction-list">
+          {reactions.map((r) => (
+            <li key={r.userId}>
+              <span className="ig-reaction-big" role="img" aria-label={emojiName(r.emoji)}>
+                {r.emoji}
+              </span>
+              <strong>{r.userId === userId ? "You" : name}</strong>
+              {r.userId === userId && (
+                <button type="button" className="btn btn-sm" onClick={() => onRemove(r)}>
+                  Remove
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </Dialog>
+  );
+}
 
 export default function FriendsActivity({ userId }) {
   const normalizedUserId = Number(userId) || 0;
@@ -59,6 +94,12 @@ export default function FriendsActivity({ userId }) {
   const [searchContactText, setSearchContactText] = useState("");
   const [reactions, setReactions] = useState([]);
   const [withdrawnShares, setWithdrawnShares] = useState([]);
+  // "MESSAGE" while writing, or the ID of the message to react to
+  const [emojiFor, setEmojiFor] = useState(null);
+  // On touch screens: the message whose quick reactions are shown
+  const [reactingTo, setReactingTo] = useState(null);
+  // The message whose reactions are listed with names
+  const [reactionsOf, setReactionsOf] = useState(null);
 
   // Movie Details Modal
   const [inspectMovie, setInspectMovie] = useState(null);
@@ -67,6 +108,10 @@ export default function FriendsActivity({ userId }) {
   const catalog = useMovieSearch({ q: movieSearchQuery.trim() }, { pageSize: 8, enabled: showMoviePicker });
 
   const feedRef = useRef(null);
+  const messageInputRef = useRef(null);
+  const cursorRef = useRef(null);
+  const emojiButtonRef = useRef(null);
+  const pressRef = useRef(null);
   const latestMessageIdRef = useRef(0);
   // Counts the changes made here, so an older answer from the server cannot undo them on screen
   const chatStateChangesRef = useRef(0);
@@ -78,6 +123,9 @@ export default function FriendsActivity({ userId }) {
   const lastMessageId = messages.at(-1)?.id || 0;
   const lastReceivedId = messages.findLast((msg) => msg.senderId === selectedFriend.userId)?.id || 0;
   const isFollowingSelected = friends.some((f) => f.userId === selectedFriend?.userId);
+
+  // The directory knows everyone's current picture; messages carry only names
+  const pictureOf = (id) => [...allUsers, ...friends].find((u) => u.userId === id)?.picture;
 
   const showToast = (msg) => {
     setToastMessage(msg);
@@ -209,6 +257,8 @@ export default function FriendsActivity({ userId }) {
   }, [selectedFriend?.userId, withdrawnFromMe]); // reload when this person stops sharing
 
   const openChat = (person) => {
+    setEmojiFor(null);
+    setReactingTo(null);
     setSelectedFriend(person);
     setActiveTab("CHAT");
   };
@@ -242,6 +292,7 @@ export default function FriendsActivity({ userId }) {
       setMessageInput("");
       setSelectedMovieToShare(null);
       setShowMoviePicker(false);
+      setEmojiFor(null);
     } catch (err) {
       showToast(extractApiErrorMessage(err, "Failed to send message."));
     }
@@ -264,6 +315,7 @@ export default function FriendsActivity({ userId }) {
 
   // Choosing the same emoji again removes it
   const handleReaction = async (messageId, emoji) => {
+    setReactingTo(null);
     const isMine = (r) => r.messageId === messageId && r.userId === normalizedUserId;
     const next = reactions.find(isMine)?.emoji === emoji ? null : emoji;
     chatStateChangesRef.current += 1;
@@ -279,6 +331,44 @@ export default function FriendsActivity({ userId }) {
       chatStateChangesRef.current += 1;
     }
   };
+
+  const addEmojiToMessage = (emoji) => {
+    const input = messageInputRef.current;
+    const next = insertAt(messageInput, emoji, input.selectionStart, input.selectionEnd);
+    cursorRef.current = next.cursor;
+    setMessageInput(next.text);
+  };
+
+  // Keeps the cursor behind the emoji; without this it would jump to the end
+  useLayoutEffect(() => {
+    if (cursorRef.current === null) return;
+    messageInputRef.current?.setSelectionRange(cursorRef.current, cursorRef.current);
+    cursorRef.current = null;
+  }, [messageInput]);
+
+  const openEmojis = (target, button) => {
+    emojiButtonRef.current = button;
+    setShowMoviePicker(false);
+    setEmojiFor(target);
+  };
+
+  const closeEmojis = () => {
+    if (emojiFor === "MESSAGE") messageInputRef.current?.focus();
+    else emojiButtonRef.current?.focus();
+    setEmojiFor(null);
+  };
+
+  // Holding a message on a touch screen shows the reactions
+  const cancelPress = () => clearTimeout(pressRef.current);
+  const startPress = (e, messageId) => {
+    cancelPress();
+    if (e.pointerType !== "touch" || e.target.closest("button")) return;
+    pressRef.current = setTimeout(() => {
+      setReactingTo(messageId);
+      navigator.vibrate?.(15);
+    }, LONG_PRESS_MS);
+  };
+  useEffect(() => cancelPress, []);
 
   // 4. Follow / Unfollow Friend
   const handleToggleFollow = async (targetUser) => {
@@ -348,6 +438,18 @@ export default function FriendsActivity({ userId }) {
     <main className="page page-chat">
       <h1 className="visually-hidden">Friends</h1>
       <Toast message={toastMessage} />
+      {reactionsOf && selectedFriend && (
+        <ReactionList
+          reactions={reactions.filter((r) => r.messageId === reactionsOf)}
+          userId={normalizedUserId}
+          name={selectedFriend.name}
+          onRemove={(mine) => {
+            handleReaction(mine.messageId, mine.emoji);
+            setReactionsOf(null);
+          }}
+          onClose={() => setReactionsOf(null)}
+        />
+      )}
 
       <div className={`ig-frame ${showsMain ? "shows-main" : ""}`}>
         <section className="ig-inbox" aria-label="Conversations">
@@ -379,7 +481,7 @@ export default function FriendsActivity({ userId }) {
                     aria-current={selectedFriend?.userId === friend.userId && activeTab === "CHAT" ? "true" : undefined}
                     onClick={() => openChat(friend)}
                   >
-                    <Avatar name={friend.name} />
+                    <Avatar name={friend.name} picture={pictureOf(friend.userId)} />
                     <span className="ig-thread-text">
                       <strong>{friend.name || `User #${friend.userId}`}</strong>
                       <span>{friend.lastMessage?.message || "No messages yet"}</span>
@@ -413,7 +515,7 @@ export default function FriendsActivity({ userId }) {
                 >
                   <Icon name="back" />
                 </button>
-                <Avatar name={selectedFriend.name} />
+                <Avatar name={selectedFriend.name} picture={pictureOf(selectedFriend.userId)} />
                 <div className="ig-chat-with">
                   <h2>{selectedFriend.name}</h2>
                   <p className="ig-intro-bio">
@@ -437,11 +539,19 @@ export default function FriendsActivity({ userId }) {
                   {messages.map((msg) => {
                     const isMe = msg.senderId === normalizedUserId;
                     const messageReactions = reactions.filter((r) => r.messageId === msg.id);
+                    const myReaction = messageReactions.find((r) => r.userId === normalizedUserId)?.emoji;
                     const sharedMovie = getSharedMovie(msg);
+                    const isBig = !msg.sharedMovieTitle && !msg.sharedListType && isEmojiOnly(msg.message);
                     return (
                       <div key={msg.id} className={`ig-message-row ${isMe ? "outgoing" : "incoming"}`}>
                         <div className="ig-bubble-wrapper">
-                          <div className="ig-bubble">
+                          <div
+                            className={`ig-bubble ${isBig ? "is-emoji" : ""}`}
+                            onPointerDown={(e) => startPress(e, msg.id)}
+                            onPointerUp={cancelPress}
+                            onPointerCancel={cancelPress}
+                            onPointerMove={(e) => (Math.abs(e.movementX) + Math.abs(e.movementY) > 6) && cancelPress()}
+                          >
                             <p>{msg.message}</p>
 
                             {msg.sharedMovieTitle && (
@@ -490,13 +600,18 @@ export default function FriendsActivity({ userId }) {
                             )}
 
                             {messageReactions.length > 0 && (
-                              <span className="ig-reaction-badge">
+                              <button
+                                type="button"
+                                className="ig-reaction-badge"
+                                aria-label={`Reactions: ${messageReactions
+                                  .map((r) => `${r.userId === normalizedUserId ? "you" : selectedFriend.name} ${emojiName(r.emoji)}`)
+                                  .join(", ")}`}
+                                onClick={() => setReactionsOf(msg.id)}
+                              >
                                 {messageReactions.map((r) => (
-                                  <span key={r.userId} title={r.userId === normalizedUserId ? "You" : selectedFriend.name}>
-                                    {r.emoji}
-                                  </span>
+                                  <span key={r.userId}>{r.emoji}</span>
                                 ))}
-                              </span>
+                              </button>
                             )}
                           </div>
 
@@ -506,20 +621,39 @@ export default function FriendsActivity({ userId }) {
                                 ? new Date(msg.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
                                 : "Just now"}
                             </time>
-                            <div className="ig-reactions" role="group" aria-label="React">
-                              {["❤️", "🔥", "🍿", "👏", "😂"].map((emoji) => (
+                            <button
+                              type="button"
+                              className="ig-react-btn"
+                              aria-label="React to this message"
+                              aria-expanded={reactingTo === msg.id}
+                              onClick={() => setReactingTo(reactingTo === msg.id ? null : msg.id)}
+                            >
+                              <Icon name="smile" />
+                            </button>
+                            <div
+                              className={`ig-reactions ${reactingTo === msg.id ? "is-open" : ""}`}
+                              role="group"
+                              aria-label="React"
+                            >
+                              {QUICK_REACTIONS.map((emoji) => (
                                 <button
                                   key={emoji}
                                   type="button"
                                   aria-label={`React with ${emoji}`}
-                                  aria-pressed={messageReactions.some(
-                                    (r) => r.userId === normalizedUserId && r.emoji === emoji
-                                  )}
+                                  aria-pressed={myReaction === emoji}
                                   onClick={() => handleReaction(msg.id, emoji)}
                                 >
                                   {emoji}
                                 </button>
                               ))}
+                              <button
+                                type="button"
+                                aria-label="More reactions"
+                                title="More reactions"
+                                onClick={(e) => openEmojis(msg.id, e.currentTarget)}
+                              >
+                                <Icon name="plus" />
+                              </button>
                             </div>
                           </div>
                         </div>
@@ -626,6 +760,25 @@ export default function FriendsActivity({ userId }) {
                 )}
               </div>
 
+              {emojiFor && (
+                <EmojiPicker
+                  key={emojiFor}
+                  title={
+                    emojiFor === "MESSAGE"
+                      ? "Emojis"
+                      : `React to "${shorten(messages.find((m) => m.id === emojiFor)?.message)}"`
+                  }
+                  userId={normalizedUserId}
+                  onClose={closeEmojis}
+                  onPick={(emoji) => {
+                    if (emojiFor === "MESSAGE") return addEmojiToMessage(emoji);
+                    const mine = reactions.find((r) => r.messageId === emojiFor && r.userId === normalizedUserId);
+                    if (mine?.emoji !== emoji) handleReaction(emojiFor, emoji);
+                    closeEmojis();
+                  }}
+                />
+              )}
+
               {showMoviePicker && (
                 <div className="ig-picker">
                   <div className="ig-details-head">
@@ -693,7 +846,10 @@ export default function FriendsActivity({ userId }) {
                   aria-label="Share a movie"
                   title="Share a movie"
                   aria-expanded={showMoviePicker}
-                  onClick={() => setShowMoviePicker(!showMoviePicker)}
+                  onClick={() => {
+                    setEmojiFor(null);
+                    setShowMoviePicker(!showMoviePicker);
+                  }}
                 >
                   <Icon name="film" />
                 </button>
@@ -706,7 +862,18 @@ export default function FriendsActivity({ userId }) {
                 >
                   <Icon name="list" />
                 </button>
+                <button
+                  type="button"
+                  className="btn btn-icon"
+                  aria-label="Add an emoji"
+                  title="Add an emoji"
+                  aria-expanded={emojiFor === "MESSAGE"}
+                  onClick={(e) => (emojiFor === "MESSAGE" ? closeEmojis() : openEmojis("MESSAGE", e.currentTarget))}
+                >
+                  <Icon name="smile" />
+                </button>
                 <input
+                  ref={messageInputRef}
                   type="text"
                   className="input ig-dm-input-field"
                   aria-label={`Message ${selectedFriend.name}`}
@@ -716,10 +883,12 @@ export default function FriendsActivity({ userId }) {
                 />
                 <button
                   type="submit"
-                  className="btn btn-primary"
+                  className="btn btn-primary ig-send"
+                  aria-label="Send"
                   disabled={!messageInput.trim() && !selectedMovieToShare}
                 >
-                  Send
+                  <span>Send</span>
+                  <Icon name="send" />
                 </button>
               </form>
             </>
@@ -751,7 +920,7 @@ export default function FriendsActivity({ userId }) {
                     const isFollowed = friends.some((f) => f.userId === person.userId);
                     return (
                       <li key={person.userId} className="ig-user-card">
-                        <Avatar name={person.name} />
+                        <Avatar name={person.name} picture={person.picture} />
                         <strong>{person.name}</strong>
                         <button
                           type="button"

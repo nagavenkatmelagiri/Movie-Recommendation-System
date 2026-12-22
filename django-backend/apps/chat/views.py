@@ -7,6 +7,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.chat.emojis import EMOJIS
 from apps.chat.models import ChatMessage, ChatReadState, MessageReaction
 from apps.chat.serializers import ChatMessageCreateSerializer, ChatMessageSerializer
 from apps.watchlist.models import WatchlistShareWithdrawal
@@ -36,8 +37,8 @@ class ChatReactionView(APIView):
     def put(self, request, message_id):
         message = get_object_or_404(_messages_of(request.user), id=int(message_id))
         emoji = request.data.get('emoji') if isinstance(request.data, dict) else None
-        if emoji not in MessageReaction.EMOJIS:
-            raise ValidationError({'emoji': [f"emoji must be one of {' '.join(MessageReaction.EMOJIS)}."]})
+        if not isinstance(emoji, str) or emoji not in EMOJIS:
+            raise ValidationError({'emoji': ['Choose an emoji from the list.']})
         reaction, _ = MessageReaction.objects.update_or_create(
             message=message, user=request.user, defaults={'emoji': emoji},
         )

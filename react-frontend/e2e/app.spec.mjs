@@ -1,3 +1,4 @@
+import zlib from "node:zlib";
 import { API, PASSWORD, createUser, expect, findMovie, signIn, test } from "./helpers.mjs";
 
 const card = (page, title) => page.locator(".cinematic-poster-card", { hasText: title });
@@ -390,8 +391,200 @@ test("a reaction is kept after a reload, reaches the other person, and can be ch
   await page.keyboard.press("Enter");
   await expect(badge).toContainText("❤️");
   await expect(badge).not.toContainText("🔥");
+
+  // Any emoji from the list, and who reacted in words
+  await bubble.hover();
+  await bubble.getByRole("button", { name: "More reactions" }).click();
+  await page.getByLabel("Search emojis").fill("dino");
+  await page.keyboard.press("Enter");
+  await expect(badge).toContainText("🦖");
+  await expect(badge).toHaveAccessibleName(new RegExp(`you dinosaur t-rex.*${bob.name} tears of joy`));
+  await badge.click();
+  const list = page.getByRole("dialog", { name: "Reactions" });
+  await expect(list.getByRole("listitem")).toHaveCount(2);
+  await list.getByRole("button", { name: "Remove" }).click();
+  await expect(badge).toHaveText("😂");
+
+  await bubble.getByRole("button", { name: "React with ❤️" }).press("Enter");
+  await expect(badge).toContainText("❤️");
   await bubble.getByRole("button", { name: "React with ❤️" }).press("Enter");
   await expect(badge).toHaveText("😂");
+});
+
+test("emojis are added at the cursor, found by word or arrow keys, and shown large on their own", async ({ page, request }) => {
+  const alice = await createUser(request, "Alice");
+  const bob = await createUser(request, `Bob${Date.now()}`);
+  await bob.post("/messages", { receiverId: alice.userId, message: "Popcorn?" });
+  await bob.post("/messages", { receiverId: alice.userId, message: "👨‍👩‍👧‍👦👍🏽" });
+  await signIn(page, alice.email);
+  await page.goto("/friends");
+  await page.locator(".ig-thread-item", { hasText: bob.name }).click();
+  await expect(page.locator(".ig-bubble.is-emoji")).toHaveText("👨‍👩‍👧‍👦👍🏽");
+
+  const input = page.getByLabel(`Message ${bob.name}`);
+  await input.fill("Yes please");
+  for (let i = 0; i < 7; i++) await input.press("ArrowLeft");
+  await page.getByRole("button", { name: "Add an emoji" }).click();
+  await expect(page.getByLabel("Search emojis")).toBeFocused();
+  await page.keyboard.type("popcorn");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(input).toHaveValue("Yes🍿 please");
+  await page.getByLabel("Search emojis").fill("");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowDown");
+  await expect(page.locator(".emoji-grid button:focus")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("group", { name: "Emojis" })).toHaveCount(0);
+  await expect(input).toBeFocused();
+  await page.keyboard.type("!");
+  await expect(input).toHaveValue("Yes🍿! please");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.locator(".ig-bubble", { hasText: "Yes🍿! please" })).toBeVisible();
+
+  // The last one used comes first
+  await page.getByRole("button", { name: "Add an emoji" }).click();
+  await page.getByRole("region", { name: "Recent" }).getByRole("button", { name: /popcorn/ }).click();
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.locator(".ig-bubble.is-emoji", { hasText: "🍿" })).toBeVisible();
+});
+
+test("on a phone, holding a message shows the reactions", async ({ request, browser }) => {
+  const alice = await createUser(request, "Alice");
+  const bob = await createUser(request, `Bob${Date.now()}`);
+  await bob.post("/messages", { receiverId: alice.userId, message: "Hold me" });
+  const phone = await browser.newContext({
+    baseURL: process.env.E2E_WEB_URL, viewport: { width: 360, height: 700 }, hasTouch: true, isMobile: true,
+  });
+  const page = await phone.newPage();
+  await signIn(page, alice.email);
+  await page.goto("/friends");
+  await page.locator(".ig-thread-item", { hasText: bob.name }).tap();
+  const bubble = page.locator(".ig-bubble-wrapper", { hasText: "Hold me" });
+  const heart = bubble.getByRole("button", { name: "React with ❤️" });
+  await expect(heart).toBeHidden();
+  const box = await bubble.locator("p").boundingBox();
+  const touch = await phone.newCDPSession(page);
+  await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: box.x + 10, y: box.y + 10 }] });
+  await expect(heart).toBeVisible();
+  await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await heart.tap();
+  await expect(bubble.locator(".ig-reaction-badge")).toHaveText("❤️");
+  await expect(heart).toBeHidden();
+
+  // The same without holding, with an emoji of the full list
+  await bubble.getByRole("button", { name: "React to this message" }).tap();
+  await bubble.getByRole("button", { name: "More reactions" }).tap();
+  await page.getByRole("region", { name: "Smileys" }).getByRole("button", { name: /mind blown/ }).tap();
+  await expect(bubble.locator(".ig-reaction-badge")).toHaveText("🤯");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await phone.close();
+});
+
+/** A PNG with red on the left and blue on the right. */
+function makePng(width, height) {
+  const chunk = (type, data) => {
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const [length, crc] = [Buffer.alloc(4), Buffer.alloc(4)];
+    length.writeUInt32BE(data.length);
+    crc.writeUInt32BE(zlib.crc32(body));
+    return Buffer.concat([length, body, crc]);
+  };
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(width, 0);
+  head.writeUInt32BE(height, 4);
+  head.set([8, 2], 8);
+  const row = Buffer.alloc(1 + width * 3);
+  for (let x = 0; x < width; x++) row[1 + x * 3 + (x < width / 2 ? 0 : 2)] = 255;
+  const pixels = zlib.deflateSync(Buffer.concat(Array(height).fill(row)));
+  return Buffer.concat([
+    Buffer.from("\x89PNG\r\n\x1a\n", "latin1"), chunk("IHDR", head), chunk("IDAT", pixels), chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+test("change the profile picture: photo with crop, drawing, initial; others see it and an admin can remove it", async ({ page, request, browser }) => {
+  const alice = await createUser(request, "Alice");
+  const bob = await createUser(request, `Bob${Date.now()}`);
+  await alice.post("/messages", { receiverId: bob.userId, message: "New picture!" });
+  await signIn(page, alice.email);
+  await page.goto("/profile");
+  const change = page.getByRole("button", { name: "Change picture" });
+  const pictures = page.getByRole("dialog", { name: "Your picture" });
+  const save = pictures.getByRole("button", { name: "Save picture" });
+  await change.click();
+  await expect(save).toBeDisabled();
+
+  const file = page.locator("input[type=file]");
+  await file.setInputFiles({ name: "fake.jpg", mimeType: "image/jpeg", buffer: Buffer.from("not a photo") });
+  await expect(pictures.getByRole("alert")).toContainText("can't be opened");
+  await file.setInputFiles({ name: "x.svg", mimeType: "image/svg+xml", buffer: Buffer.from("<svg/>") });
+  await expect(pictures.getByRole("alert")).toContainText("JPEG, PNG or WebP");
+
+  // Wide: the middle is half red, half blue; moved to its left end it is all red
+  await file.setInputFiles({ name: "wide.png", mimeType: "image/png", buffer: makePng(1200, 400) });
+  const crop = pictures.locator("canvas");
+  const box = await crop.boundingBox();
+  await page.mouse.move(box.x + 20, box.y + 50);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width - 5, box.y + 50, { steps: 4 });
+  await page.mouse.up();
+  await crop.press("ArrowRight");
+  await pictures.getByLabel("Zoom").fill("2");
+  await save.click();
+  await expect(pictures).toHaveCount(0);
+
+  const photo = page.locator(".profile-head .profile-card img");
+  await expect.poll(() => photo.evaluate((img) => img.complete && img.naturalWidth)).toBe(320);
+  await expect(page.locator(".navbar .avatar img")).toBeVisible();
+  const { picture } = await alice.get("/auth/me");
+  const color = await page.evaluate(async (url) => {
+    const bitmap = await createImageBitmap(await (await fetch(url)).blob());
+    const context = new OffscreenCanvas(320, 320).getContext("2d");
+    context.drawImage(bitmap, 0, 0);
+    return [...context.getImageData(300, 160, 1, 1).data];
+  }, API + picture);
+  expect(color[0]).toBeGreaterThan(200);
+  expect(color[2]).toBeLessThan(60);
+
+  // Bob sees it in his chats
+  const other = await browser.newContext({ baseURL: process.env.E2E_WEB_URL });
+  const bobPage = await other.newPage();
+  await signIn(bobPage, bob.email);
+  await bobPage.goto("/friends");
+  await expect(bobPage.locator(".ig-thread-item .avatar img")).toHaveAttribute("src", API + picture);
+
+  await change.click();
+  await pictures.getByRole("button", { name: "Robot" }).click();
+  await save.click();
+  await expect(page.locator(".profile-head .profile-card svg")).toBeVisible();
+  await bobPage.reload();
+  await expect(bobPage.locator(".ig-thread-item .avatar svg")).toBeVisible();
+  await other.close();
+  expect((await request.get(API + picture)).status()).toBe(404);
+
+  const admin = await browser.newContext({ baseURL: process.env.E2E_WEB_URL });
+  const adminPage = await admin.newPage();
+  await signIn(adminPage, "admin@e2e.test");
+  const row = adminPage.locator(".admin-table tr", { hasText: alice.email });
+  await expect(row.locator(".avatar svg")).toBeVisible();
+  await row.getByRole("button", { name: "Inspect" }).click();
+  await adminPage.getByRole("button", { name: "Remove picture" }).click();
+  await expect(row.locator(".avatar")).toHaveText("A");
+  await expect(adminPage.getByRole("button", { name: "Remove picture" })).toHaveCount(0);
+  await admin.close();
+  await page.reload();
+  await expect(page.locator(".profile-head .profile-card")).toHaveText("A");
+
+  await change.click();
+  await pictures.getByRole("button", { name: "Ghost" }).click();
+  await save.click();
+  await expect(pictures).toHaveCount(0);
+  await change.click();
+  await pictures.getByRole("button", { name: "Use my initial" }).click();
+  await save.click();
+  await expect(pictures).toHaveCount(0);
+  await expect(page.locator(".profile-head .profile-card")).toHaveText("A");
 });
 
 test("the owner can see who has access to the watchlist and stop sharing it", async ({ page, request, context }) => {

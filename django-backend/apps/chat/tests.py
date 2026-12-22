@@ -6,6 +6,7 @@ from django.db.migrations.executor import MigrationExecutor
 from django.test import TestCase, TransactionTestCase
 from rest_framework.test import APIClient
 
+from apps.chat.emojis import EMOJIS
 from apps.chat.models import ChatMessage, ChatReadState, MessageReaction
 from apps.movies.models import Movie
 
@@ -210,7 +211,7 @@ class ChatAPITests(TestCase):
         self.assertEqual(self.client.put(url, {'emoji': '🔥'}, format='json').data,
                          {'messageId': message.id, 'userId': self.user2.user_id, 'emoji': '🔥'})
         self.assertEqual(self.client.put(url, {'emoji': '❤️'}, format='json').status_code, 200)  # replaces it
-        for bad in ('💣', '', None, 5, ['🔥'], 'x' * 500):
+        for bad in ('🇮🇳', '👍🏽', '🔥🔥', 'fire', '<b>', '', None, 5, ['🔥'], 'x' * 500):
             self.assertEqual(self.client.put(url, {'emoji': bad}, format='json').status_code, 400, bad)
 
         self.client.force_authenticate(self.user1)
@@ -231,6 +232,26 @@ class ChatAPITests(TestCase):
         self.assertEqual(self.client.delete(url).status_code, 204)
         self.assertEqual(self.client.delete(url).status_code, 204)
         self.assertEqual(MessageReaction.objects.get().user, self.user2)
+
+    def test_any_emoji_of_the_picker_can_be_a_reaction_and_old_ones_stay_valid(self):
+        message = ChatMessage.objects.create(sender=self.user1, receiver=self.user2, message='Hi')
+        self.client.force_authenticate(self.user2)
+        self.assertLessEqual({'❤️', '🔥', '🍿', '👏', '😂'}, EMOJIS)
+        for emoji in ('👏', '🦖', '❤️‍🔥', '🕵️'):
+            self.assertEqual(
+                self.client.put(f'/messages/{message.id}/reaction', {'emoji': emoji}, format='json').status_code, 200, emoji)
+            self.assertEqual(self.client.get('/messages/state').data['reactions'][0]['emoji'], emoji)
+        field = MessageReaction._meta.get_field('emoji')
+        self.assertLessEqual(max(map(len, EMOJIS)), field.max_length)
+
+    def test_emojis_in_messages_are_stored_as_sent(self):
+        self.client.force_authenticate(self.user1)
+        for text in ('👍🏽', '👨‍👩‍👧‍👦 🏳️‍🌈 🇮🇳', 'Loved it ❤️‍🔥', '🍿' * 2000):
+            sent = self.client.post('/messages', {'receiverId': self.user2.user_id, 'message': text}, format='json')
+            self.assertEqual(sent.status_code, 200, sent.data)
+            self.assertEqual(ChatMessage.objects.get(id=sent.data['id']).message, text)
+        too_long = {'receiverId': self.user2.user_id, 'message': '🍿' * 2001}
+        self.assertEqual(self.client.post('/messages', too_long, format='json').status_code, 400)
 
     def test_only_the_recipient_can_mark_messages_as_read(self):
         def send(sender, receiver):

@@ -679,3 +679,16 @@ test("F: the static site on Render sends the same security policy as nginx", asy
   const policy = read("react-frontend/nginx.conf").match(/Content-Security-Policy "([^"]+)"/)[1];
   assert.ok(read("render.yaml").includes(policy.replace("${API_ORIGIN}", "https://*.onrender.com")));
 });
+
+test("errors without a readable answer are explained in plain words", async () => {
+  const message = extractApiErrorMessage;
+  const failed = (status, data) => ({ isAxiosError: true, message: `Request failed with status code ${status}`, response: { status, data } });
+  assert.match(message({ isAxiosError: true, code: "ERR_NETWORK", message: "Network Error" }), /can't be reached/);
+  assert.match(message({ isAxiosError: true, code: "ECONNABORTED", message: "timeout of 1ms exceeded" }), /too long/);
+  assert.match(message(failed(500, "<!doctype html><h1>Server Error</h1>")), /server has a problem/);
+  assert.equal(message(failed(404, "<h1>Not Found</h1>"), "Nothing found."), "Nothing found.");
+  // Answers of the server itself, and errors raised in the website, stay as they are
+  assert.equal(message(failed(401, { detail: "Invalid email or password." })), "Invalid email or password.");
+  assert.equal(message(failed(400, "User registered already")), "User registered already");
+  assert.equal(message(new Error("Choose a star rating to post your review.")), "Choose a star rating to post your review.");
+});

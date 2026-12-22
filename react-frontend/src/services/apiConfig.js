@@ -144,7 +144,8 @@ export function extractApiErrorMessage(error, fallback = "Request failed. Please
   const status = error?.response?.status;
   const data = error?.response?.data;
 
-  if (typeof data === "string" && data.trim()) {
+  // An error page of a server or proxy is not a message for people
+  if (typeof data === "string" && data.trim() && !data.trim().startsWith("<")) {
     return data;
   }
   if (data && typeof data === "object") {
@@ -163,7 +164,13 @@ export function extractApiErrorMessage(error, fallback = "Request failed. Please
   if (status === 403) return "You do not have permission to perform this action.";
   if (status === 503) return "Service is temporarily unavailable.";
   if (status === 504) return "The server timed out. Please try again.";
-  if (error?.message) return error.message;
+  if (status >= 500) return "The server has a problem. Please try again later.";
+  if (error?.isAxiosError && !error.response) {
+    return error.code === "ECONNABORTED"
+      ? "The server took too long to answer. Please try again."
+      : "The server can't be reached. Check that it is running, then try again.";
+  }
+  if (error?.message && !error.response) return error.message;
   return fallback;
 }
 

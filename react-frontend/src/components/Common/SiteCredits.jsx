@@ -8,7 +8,7 @@ export default function SiteCredits() {
       <a href="https://grouplens.org/datasets/movielens/1m/" target="_blank" rel="noreferrer">
         MovieLens 1M dataset
       </a>{" "}
-      by GroupLens Research, University of Minnesota, who do not endorse this site. Non-commercial student project.
+      by GroupLens Research, University of Minnesota, who do not endorse this site. Non-commercial personal project.
     </footer>
   );
 }

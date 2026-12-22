@@ -23,11 +23,11 @@ the dataset's README, allows use "for any research purposes" and says:
 
 > The user may not redistribute the data without separate permission.
 
-It also forbids commercial use without permission. It doesn't say whether a public student demo counts
+It also forbids commercial use without permission. It doesn't say whether a public personal site counts
 as research, or whether showing the film titles and genres counts as redistribution. **Ask GroupLens
 first**, at the address in that README (`grouplens-info@cs.umn.edu`). For example:
 
-> Hello, I'm a student building a free, non-commercial movie recommendation website as a project. It
+> Hello, I'm building a free, non-commercial movie recommendation website as a personal project. It
 > uses MovieLens 1M: the site shows film titles and genres, and the server uses the ratings to calculate
 > recommendations. The data files can't be downloaded from it, and the site credits GroupLens. Is this
 > allowed under the licence?

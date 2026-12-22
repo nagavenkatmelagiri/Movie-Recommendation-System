@@ -17,13 +17,13 @@ export async function getWatchlistByStatus(userId, status) {
   return Array.isArray(res.data) ? res.data : [];
 }
 
-export async function upsertWatchlist({ movieId, status = "PLAN_TO_WATCH", notes = "", userRating = 0 }) {
-  const res = await api.post("/watchlist", {
-    movieId: Number(movieId),
-    status,
-    notes: String(notes || ""),
-    userRating: Number(userRating) || 0,
-  });
+// Fields left undefined are not sent, so the server keeps the stored value.
+export async function upsertWatchlist({ movieId, status, notes, userRating }) {
+  const payload = { movieId: Number(movieId) };
+  if (status !== undefined) payload.status = status;
+  if (notes !== undefined) payload.notes = String(notes || "");
+  if (userRating !== undefined) payload.userRating = Number(userRating) || 0;
+  const res = await api.post("/watchlist", payload);
   return res.data;
 }
 

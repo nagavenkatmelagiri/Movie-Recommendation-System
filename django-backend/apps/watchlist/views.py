@@ -49,7 +49,7 @@ class WatchlistSaveUpdateView(APIView):
         serializer.is_valid(raise_exception=True)
         entry = serializer.save_for_user(request.user)
         entry = _annotated_watchlist_queryset().get(id=entry.id)
-        return Response(WatchlistDtoSerializer(entry).data, status=status.HTTP_200_OK)
+        return Response(WatchlistDtoSerializer(entry, context={'viewer': request.user}).data, status=status.HTTP_200_OK)
 
     def put(self, request):
         return self.post(request)
@@ -62,7 +62,7 @@ class WatchlistUserListView(APIView):
         _check_watchlist_read_access(request.user, user_id)
         get_object_or_404(User, user_id=user_id)
         qs = _annotated_watchlist_queryset().filter(user_id=user_id).order_by('-updated_at', '-id')
-        return Response(WatchlistDtoSerializer(qs, many=True).data, status=status.HTTP_200_OK)
+        return Response(WatchlistDtoSerializer(qs, many=True, context={'viewer': request.user}).data, status=status.HTTP_200_OK)
 
 
 class WatchlistUserStatusListView(APIView):
@@ -83,7 +83,7 @@ class WatchlistUserStatusListView(APIView):
             .filter(user_id=user_id, status=normalized_status)
             .order_by('-updated_at', '-id')
         )
-        return Response(WatchlistDtoSerializer(qs, many=True).data, status=status.HTTP_200_OK)
+        return Response(WatchlistDtoSerializer(qs, many=True, context={'viewer': request.user}).data, status=status.HTTP_200_OK)
 
 
 class WatchlistUserMovieView(APIView):
@@ -110,7 +110,7 @@ class WatchlistUserMovieView(APIView):
             else:
                 raise
 
-        return Response(WatchlistEntrySerializer(entry).data, status=status.HTTP_200_OK)
+        return Response(WatchlistEntrySerializer(entry, context={'viewer': request.user}).data, status=status.HTTP_200_OK)
 
     def delete(self, request, user_id, movie_id):
         _check_watchlist_write_access(request.user, user_id)

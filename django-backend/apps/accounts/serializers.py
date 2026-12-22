@@ -155,3 +155,13 @@ class UserProfileSerializer(serializers.ModelSerializer):
         model = User
         fields = ('userId', 'name', 'email', 'role')
         read_only_fields = fields
+
+
+class PublicUserSerializer(serializers.ModelSerializer):
+    """What other users may see about someone: never email or role."""
+    userId = serializers.IntegerField(source='user_id', read_only=True)
+
+    class Meta:
+        model = User
+        fields = ('userId', 'name')
+        read_only_fields = fields

@@ -8,7 +8,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.models import UserRole
-from apps.accounts.serializers import UserProfileSerializer
+from apps.accounts.serializers import PublicUserSerializer
 from apps.social.models import Follow
 from apps.social.serializers import FollowSerializer
 
@@ -81,7 +81,7 @@ class FollowFriendsListView(APIView):
         get_object_or_404(User, user_id=int(user_id))
         following_ids = Follow.objects.filter(follower_id=int(user_id)).values_list('following_id', flat=True)
         friends = User.objects.filter(user_id__in=following_ids).order_by('user_id')
-        return Response(UserProfileSerializer(friends, many=True).data, status=status.HTTP_200_OK)
+        return Response(PublicUserSerializer(friends, many=True).data, status=status.HTTP_200_OK)
 
 
 class FollowFollowersListView(APIView):
@@ -92,7 +92,7 @@ class FollowFollowersListView(APIView):
         get_object_or_404(User, user_id=int(user_id))
         follower_ids = Follow.objects.filter(following_id=int(user_id)).values_list('follower_id', flat=True)
         followers = User.objects.filter(user_id__in=follower_ids).order_by('user_id')
-        return Response(UserProfileSerializer(followers, many=True).data, status=status.HTTP_200_OK)
+        return Response(PublicUserSerializer(followers, many=True).data, status=status.HTTP_200_OK)
 
 
 class FollowIsFollowingView(APIView):

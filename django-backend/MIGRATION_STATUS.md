@@ -59,6 +59,10 @@
 
 [DONE] React integration (Centralized `apiConfig.js` + `authStorage.js` session-scoped JWT storage, single-flight `401` refresh rotation, service modules for Auth/Movies/Ratings/Watchlist/Social/Chat/Admin/ML, removed Spring `8080` and `/users/email/` dependencies, removed hardcoded admin email bypass and fake guest token, verified live React -> Django -> FastAPI E2E)
 
+## AUDIT FIXES (December 2026)
+
+[DONE] A3 Privacy: watchlist notes returned only to their owner (not to followers or admins); private notes and public reviews are separate inputs and are saved separately; `/users`, `/follow/friends`, `/follow/followers` and friends' ratings return only `userId` and `name` for other people
+
 ## NOT YET MIGRATED
 
 [ ] Dataset changes

@@ -153,6 +153,64 @@ class WatchlistAPITests(TestCase):
         self.assertEqual(self.client.get(f'/watchlist/{self.user2.user_id}').status_code, 200)
         self.assertEqual(self.client.delete(f'/watchlist/{self.user2.user_id}/{self.movie1.movie_id}').status_code, 403)
 
+    def test_notes_are_returned_only_to_their_owner(self):
+        secret = 'surprise party film'
+        Watchlist.objects.create(
+            user=self.user2, movie=self.movie1, status=WatchlistStatus.FAVORITE, notes=secret,
+        )
+        Follow.objects.create(follower=self.user1, following=self.user2)
+        User.objects.create_superuser(email='wa_admin@example.com', password='StrongPass!2026')
+        urls = (
+            f'/watchlist/{self.user2.user_id}',
+            f'/api/watchlist/{self.user2.user_id}/',
+            f'/watchlist/{self.user2.user_id}/status/FAVORITE',
+        )
+
+        # Followers and admins see title and status, never the note
+        for email in ('wa1@example.com', 'wa_admin@example.com'):
+            self._auth_as(email)
+            for url in urls:
+                resp = self.client.get(url)
+                self.assertEqual(resp.status_code, 200)
+                self.assertEqual(resp.data[0]['title'], 'Arrival')
+                self.assertEqual(resp.data[0]['status'], 'FAVORITE')
+                self.assertNotIn('notes', resp.data[0])
+                self.assertNotIn(secret, resp.content.decode())
+
+        # Admin-only paths: quick-add on someone's behalf and the user detail screen
+        quick = self.client.post(f'/watchlist/{self.user2.user_id}/{self.movie1.movie_id}')
+        self.assertEqual(quick.status_code, 200)
+        self.assertNotIn(secret, quick.content.decode())
+        detail = self.client.get(f'/admin/users/{self.user2.user_id}')
+        self.assertEqual(detail.data['watchlist'][0]['title'], 'Arrival')
+        self.assertNotIn(secret, detail.content.decode())
+
+        # The owner still gets it everywhere
+        self._auth_as('wa2@example.com')
+        for url in urls:
+            self.assertEqual(self.client.get(url).data[0]['notes'], secret)
+
+    def test_notes_never_reach_ratings_or_shared_watchlist_messages(self):
+        secret = 'do not tell Sam'
+        self._auth_as('wa2@example.com')
+        self.client.post('/watchlist', {'movieId': self.movie1.movie_id, 'notes': secret}, format='json')
+        self.client.post('/ratings', {'movieId': self.movie1.movie_id, 'score': 4}, format='json')
+        self.client.post('/messages', {
+            'receiverId': self.user1.user_id, 'message': 'My list', 'sharedListType': 'WATCHLIST',
+        }, format='json')
+
+        Follow.objects.create(follower=self.user1, following=self.user2)
+        self._auth_as('wa1@example.com')
+        for url in (
+            f'/ratings/friends/{self.user1.user_id}',
+            f'/messages/{self.user1.user_id}/{self.user2.user_id}',
+            f'/messages/user/{self.user1.user_id}',
+        ):
+            resp = self.client.get(url)
+            self.assertEqual(resp.status_code, 200)
+            self.assertEqual(len(resp.data), 1)
+            self.assertNotIn(secret, resp.content.decode())
+
     def test_quick_add_preserves_existing_entry(self):
         Watchlist.objects.create(
             user=self.user1,

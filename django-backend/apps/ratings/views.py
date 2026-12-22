@@ -13,7 +13,7 @@ from apps.accounts.models import UserRole
 from apps.movies.models import Movie
 from apps.movies.serializers import MovieSerializer
 from apps.ratings.models import Rating
-from apps.ratings.serializers import RatingSerializer, RatingUpsertSerializer
+from apps.ratings.serializers import FriendRatingSerializer, RatingSerializer, RatingUpsertSerializer
 from apps.social.models import Follow
 
 User = get_user_model()
@@ -96,7 +96,7 @@ class RatingFriendsView(APIView):
         friend_ids = Follow.objects.filter(follower_id=user_id).values_list('following_id', flat=True)
         qs = _annotated_rating_queryset().filter(user_id__in=friend_ids).order_by('-rating_id')
         ratings = _attach_movie_aggregates(list(qs))
-        return Response(RatingSerializer(ratings, many=True).data, status=status.HTTP_200_OK)
+        return Response(FriendRatingSerializer(ratings, many=True).data, status=status.HTTP_200_OK)
 
 
 class RatingUserMovieView(APIView):

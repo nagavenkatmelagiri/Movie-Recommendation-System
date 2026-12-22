@@ -45,6 +45,7 @@ const chatService = await import("../src/services/chatService.js");
 const adminService = await import("../src/services/adminService.js");
 const recommendationService = await import("../src/services/recommendationService.js");
 const displayHelpers = await import("../src/services/displayHelpers.js");
+const movieSaveService = await import("../src/services/movieSaveService.js");
 
 function makeAxiosResponse(config, status, data) {
   return {
@@ -253,7 +254,7 @@ test("Movies, Ratings, Watchlist, Social, Chat, Admin, and ML services match Dja
     if (config.url === "/watchlist" && config.method === "post") return makeAxiosResponse(config, 200, { status: "FAVORITE" });
     if (config.url === "/watchlist/1/status/COMPLETED") return makeAxiosResponse(config, 200, []);
     if (config.url === "/watchlist/1/1" && config.method === "delete") return makeAxiosResponse(config, 204, "");
-    if (config.url === "/users") return makeAxiosResponse(config, 200, [{ userId: 2, name: "Bob", email: "bob@example.com", role: "USER" }]);
+    if (config.url === "/users") return makeAxiosResponse(config, 200, [{ userId: 2, name: "Bob" }]);
     if (config.url === "/follow/1/2") return makeAxiosResponse(config, 200, { following: true });
     if (config.url === "/follow/is-following/1/2") return makeAxiosResponse(config, 200, { isFollowing: true });
     if (config.url === "/messages" && config.method === "post") {
@@ -320,6 +321,62 @@ test("Movies, Ratings, Watchlist, Social, Chat, Admin, and ML services match Dja
   } finally {
     restore();
   }
+});
+
+async function captureSaves(changes) {
+  const posts = [];
+  const restore = withMockAdapter(async (config) => {
+    posts.push({ url: config.url, body: JSON.parse(config.data) });
+    return makeAxiosResponse(config, 200, { movieId: 5, status: "FAVORITE", notes: "kept" });
+  });
+  try {
+    return { result: await movieSaveService.saveMovieChanges(changes), posts };
+  } finally {
+    restore();
+  }
+}
+
+test("A3: private notes go only to the watchlist and reviews only to the rating", async () => {
+  const { posts, result } = await captureSaves({
+    movieId: 5,
+    status: "WATCHING",
+    notes: "secret note",
+    score: 4,
+    reviewText: "public review",
+    edited: { status: true, notes: true, rating: true, review: true },
+  });
+  const rating = posts.find((p) => p.url === "/ratings");
+  const watchlist = posts.find((p) => p.url === "/watchlist");
+  assert.deepEqual(rating.body, { score: 4, movie: { movieId: 5 }, reviewText: "public review" });
+  assert.deepEqual(watchlist.body, { movieId: 5, status: "WATCHING", notes: "secret note", userRating: 4 });
+  assert.equal(JSON.stringify(rating.body).includes("secret note"), false);
+  assert.equal(JSON.stringify(watchlist.body).includes("public review"), false);
+  assert.equal(result.status, "FAVORITE");
+});
+
+test("A3: fields the user did not edit are never sent, so nothing stored is overwritten", async () => {
+  const { posts } = await captureSaves({
+    movieId: 5, status: "PLAN_TO_WATCH", notes: "", score: 0, reviewText: "", edited: {},
+  });
+  assert.deepEqual(posts, [{ url: "/watchlist", body: { movieId: 5 } }]);
+
+  const onlyNotes = await captureSaves({
+    movieId: 5, status: "PLAN_TO_WATCH", notes: "n", score: 3, reviewText: "", edited: { notes: true },
+  });
+  assert.deepEqual(onlyNotes.posts, [{ url: "/watchlist", body: { movieId: 5, notes: "n", userRating: 3 } }]);
+});
+
+test("A3: an existing review can be edited and cleared, and a review needs a rating", async () => {
+  const cleared = await captureSaves({ movieId: 5, score: 4, reviewText: "", edited: { review: true } });
+  assert.equal(cleared.posts.find((p) => p.url === "/ratings").body.reviewText, "");
+
+  const rerated = await captureSaves({ movieId: 5, score: 2, reviewText: "old", edited: { rating: true } });
+  assert.equal("reviewText" in rerated.posts.find((p) => p.url === "/ratings").body, false);
+
+  await assert.rejects(
+    () => captureSaves({ movieId: 5, score: 0, reviewText: "Great", edited: { review: true } }),
+    /star rating/
+  );
 });
 
 test("D2: displayHelpers formats zero/missing/real average ratings and matchScore without fabrication", () => {

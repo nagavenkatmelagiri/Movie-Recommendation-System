@@ -1,10 +1,10 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { getFallbackPoster, fetchMovieMetadata, getVerifiedPosterUrl } from "../../services/tmdbService";
 import StarRating from "../Common/StarRating";
 import { extractApiErrorMessage } from "../../services/apiConfig";
 import { formatAverageRating } from "../../services/displayHelpers";
-import { getUserMovieRating, submitRating } from "../../services/ratingService";
-import { upsertWatchlist } from "../../services/watchlistService";
+import { getUserMovieRating } from "../../services/ratingService";
+import { saveMovieChanges } from "../../services/movieSaveService";
 
 export default function MovieDetailModal({
   movie,
@@ -20,6 +20,9 @@ export default function MovieDetailModal({
   const [selectedStatus, setSelectedStatus] = useState(currentWatchlistStatus || "PLAN_TO_WATCH");
   const [myRating, setMyRating] = useState(userRating || movie?.userRating || 0);
   const [notes, setNotes] = useState(movie?.notes || "");
+  const [review, setReview] = useState("");
+  // Which fields the user has changed. Only these are saved, and loaded data never replaces them.
+  const editedRef = useRef({});
   const [isSaved, setIsSaved] = useState(false);
   const [showTrailer, setShowTrailer] = useState(false);
   const [imgError, setImgError] = useState(false);
@@ -33,6 +36,7 @@ export default function MovieDetailModal({
     setShowTrailer(false);
     setImgError(false);
     setSaveError("");
+    editedRef.current = {};
 
     // Fetch existing user rating & review if available
     const normalizedUserId = Number(userId) || 0;
@@ -40,8 +44,8 @@ export default function MovieDetailModal({
       getUserMovieRating(normalizedUserId, movie.movieId)
         .then((data) => {
           if (isMounted && data) {
-            if (data.score) setMyRating(data.score);
-            if (data.reviewText) setNotes(data.reviewText);
+            if (data.score && !editedRef.current.rating) setMyRating(data.score);
+            if (data.reviewText && !editedRef.current.review) setReview(data.reviewText);
           }
         })
         .catch(() => {});
@@ -73,7 +77,12 @@ export default function MovieDetailModal({
     ? movie.genre.split("|")
     : ["Cinema"];
 
+  const markEdited = (field) => {
+    editedRef.current = { ...editedRef.current, [field]: true };
+  };
+
   const handleStatusChange = (e) => {
+    markEdited("status");
     setSelectedStatus(e.target.value);
   };
 
@@ -81,34 +90,21 @@ export default function MovieDetailModal({
     const movieId = Number(movie?.movieId);
     if (!movieId) return;
     setSaveError("");
+    const edited = editedRef.current;
+    editedRef.current = {};
 
     try {
-      const requests = [
-        upsertWatchlist({
-          movieId,
-          status: selectedStatus,
-          notes,
-          userRating: myRating,
-        }),
-      ];
-      if (myRating >= 1 && myRating <= 5) {
-        requests.push(
-          submitRating({
-            movieId,
-            score: myRating,
-            reviewText: notes,
-          })
-        );
-      }
-      await Promise.all(requests);
+      const saved = await saveMovieChanges({
+        movieId,
+        status: selectedStatus,
+        notes,
+        score: myRating,
+        reviewText: review,
+        edited,
+      });
 
       if (onWatchlistAdded) {
-        onWatchlistAdded({
-          ...movie,
-          status: selectedStatus,
-          notes,
-          userRating: myRating,
-        });
+        onWatchlistAdded({ ...movie, ...saved });
       }
 
       if (onSaveRating && myRating > 0) {
@@ -118,6 +114,7 @@ export default function MovieDetailModal({
       setIsSaved(true);
       setTimeout(() => setIsSaved(false), 2500);
     } catch (err) {
+      editedRef.current = { ...edited, ...editedRef.current };
       setSaveError(extractApiErrorMessage(err, "Failed to save watchlist or rating."));
     }
   };
@@ -255,19 +252,46 @@ export default function MovieDetailModal({
                 <label className="action-label">Your Rating:</label>
                 <StarRating
                   value={myRating}
-                  onChange={(score) => setMyRating(score)}
+                  onChange={(score) => {
+                    markEdited("rating");
+                    setMyRating(score);
+                  }}
                   size="lg"
                   showLabel={true}
                 />
               </div>
 
               <div className="action-row-vertical">
-                <label className="action-label">Personal Notes & Review:</label>
+                <label className="action-label" htmlFor="movie-private-notes">
+                  🔒 Private Notes (only you can see these):
+                </label>
                 <textarea
+                  id="movie-private-notes"
                   className="cinematic-textarea"
-                  placeholder="Write your thoughts, favorite quotes, or review for this movie..."
+                  placeholder="Reminders for yourself, such as where you left off..."
                   value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
+                  onChange={(e) => {
+                    markEdited("notes");
+                    setNotes(e.target.value);
+                  }}
+                  rows="2"
+                />
+              </div>
+
+              <div className="action-row-vertical">
+                <label className="action-label" htmlFor="movie-public-review">
+                  🌐 Public Review (your followers can read this):
+                </label>
+                <textarea
+                  id="movie-public-review"
+                  className="cinematic-textarea"
+                  placeholder="Share what you thought of this movie. Needs a star rating."
+                  value={review}
+                  onChange={(e) => {
+                    markEdited("review");
+                    setReview(e.target.value);
+                  }}
+                  maxLength={2000}
                   rows="2"
                 />
               </div>
@@ -275,7 +299,7 @@ export default function MovieDetailModal({
               {saveError && <div className="auth-alert-message">{saveError}</div>}
 
               <button className="primary-glow-btn add-watchlist-btn" onClick={handleSaveToWatchlist}>
-                {isSaved ? "✓ Saved to Watchlist!" : "💾 Save Status & Notes"}
+                {isSaved ? "✓ Saved!" : "💾 Save Changes"}
               </button>
             </div>
           </div>

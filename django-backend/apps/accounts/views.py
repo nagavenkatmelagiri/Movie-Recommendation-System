@@ -9,6 +9,7 @@ from rest_framework.views import APIView
 from apps.accounts.serializers import (
     LoginSerializer,
     LogoutSerializer,
+    PublicUserSerializer,
     RefreshTokenSerializer,
     RegisterSerializer,
     UserProfileSerializer,
@@ -96,4 +97,4 @@ class UserDirectoryView(APIView):
 
     def get(self, request):
         users = User.objects.filter(is_active=True).order_by('user_id')
-        return Response(UserProfileSerializer(users, many=True).data, status=status.HTTP_200_OK)
+        return Response(PublicUserSerializer(users, many=True).data, status=status.HTTP_200_OK)

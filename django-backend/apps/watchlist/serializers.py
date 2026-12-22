@@ -6,7 +6,21 @@ from apps.movies.models import Movie
 from apps.watchlist.models import Watchlist, WatchlistStatus
 
 
-class WatchlistEntrySerializer(serializers.ModelSerializer):
+class PrivateNotesMixin:
+    """
+    Watchlist notes are private to their owner. They are dropped unless the view
+    passes the owner as context['viewer'], so a forgotten context never leaks them.
+    """
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        viewer = self.context.get('viewer')
+        if viewer is None or viewer.user_id != instance.user_id:
+            data.pop('notes', None)
+        return data
+
+
+class WatchlistEntrySerializer(PrivateNotesMixin, serializers.ModelSerializer):
     userId = serializers.IntegerField(source='user_id', read_only=True)
     movieId = serializers.IntegerField(source='movie_id', read_only=True)
     userRating = serializers.IntegerField(source='user_rating', read_only=True)
@@ -19,7 +33,7 @@ class WatchlistEntrySerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
-class WatchlistDtoSerializer(serializers.ModelSerializer):
+class WatchlistDtoSerializer(PrivateNotesMixin, serializers.ModelSerializer):
     userId = serializers.IntegerField(source='user_id', read_only=True)
     movieId = serializers.IntegerField(source='movie_id', read_only=True)
     title = serializers.SerializerMethodField()

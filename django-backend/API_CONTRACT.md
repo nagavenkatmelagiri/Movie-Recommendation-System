@@ -185,7 +185,7 @@ Verified against the Spring Boot source files in `springboot-backend/movie-recom
   - **Response:** Bare JSON array of distinct `MovieSerializer` objects rated by `userId` (NOT `Rating` objects), ordered deterministically by most recently rated.
 - **GET `/ratings/friends/{userId}`** & **GET `/api/ratings/friends/{userId}/`**
   - **Auth Required:** Yes (`userId == request.user.user_id` or `ADMIN`; `403` otherwise; `404` if user missing).
-  - **Response:** Bare JSON array of `RatingSerializer` objects for users followed by `userId` (`[]` if none).
+  - **Response:** Bare JSON array of rating objects for users followed by `userId` (`[]` if none). `user` holds only `userId` and `name`, never `email` or `role`.
 - **GET `/ratings/user/{userId}/movie/{movieId}`** & **GET `/api/ratings/user/{userId}/movie/{movieId}/`**
   - **Auth Required:** Yes (`userId == request.user.user_id` or `ADMIN`; `403` otherwise; `404` if user or movie missing).
   - **Response:** `200 OK` with `RatingSerializer` JSON if rated, or **empty `200 OK` response body** (`b""`) if unrated (matching Spring).
@@ -205,7 +205,7 @@ Verified against the Spring Boot source files in `springboot-backend/movie-recom
   - **Response:** `204 No Content` if deleted, `404 Not Found` if missing.
 - **GET `/watchlist/{userId}`** & **GET `/api/watchlist/{userId}/`**
   - **Auth Required:** Yes (owner, `ADMIN`, or a follower of `userId` for `FriendsActivity`; `403` for unrelated users; `404` if user missing).
-  - **Response:** Bare JSON array of `WatchlistDto` items.
+  - **Response:** Bare JSON array of `WatchlistDto` items. **`notes` is private:** the field is present only when the requester owns the watchlist, and is left out for followers and for `ADMIN` (this applies to every endpoint that returns a watchlist entry, including `/admin/users/{userId}`).
 - **GET `/watchlist/{userId}/status/{status}`** & **GET `/api/watchlist/{userId}/status/{status}/`**
   - **Auth Required:** Same as `GET /watchlist/{userId}`. Trims/uppercases `status` (`400` if invalid).
   - **Response:** Bare JSON array of filtered `WatchlistDto` items.
@@ -236,7 +236,7 @@ Verified against the Spring Boot source files in `springboot-backend/movie-recom
   - **Response:** Bare JSON array of `FollowSerializer` (`id`, `followerId`, `followingId`).
 - **GET `/follow/friends/{userId}`** & **GET `/follow/followers/{userId}`** (and `/api/follow/...`)
   - **Auth Required:** Yes (`userId == request.user.user_id` or `ADMIN`; `403` otherwise).
-  - **Response:** Bare JSON array of safe `UserProfileSerializer` (`userId`, `name`, `email`, `role` — NO `password`).
+  - **Response:** Bare JSON array of `PublicUserSerializer` (`userId`, `name` only).
 - **GET `/follow/is-following/{followerId}/{followingId}`**
   - **Auth Required:** Yes (`followerId == request.user.user_id` or `ADMIN`; `403` otherwise).
   - **Response:** Bare JSON boolean (`true` / `false`).
@@ -291,11 +291,10 @@ Verified against the Spring Boot source files in `springboot-backend/movie-recom
 ### 1.8 UserController (`/users` and `/api/users`)
 - **GET `/users`** & **GET `/api/users/`** *(Implemented in Phase 6.1)*
   - **Auth Required:** Yes (`IsAuthenticated`, JWT Bearer token required; `401` if unauthenticated).
-  - **Behavior:** Returns active users (`is_active=True`) ordered deterministically by `user_id` as a bare JSON array using `UserProfileSerializer` (`userId`, `name`, `email`, `role` — never exposes `password`, `is_staff`, or `is_superuser`).
+  - **Behavior:** Returns active users (`is_active=True`) ordered deterministically by `user_id` as a bare JSON array using `PublicUserSerializer` (`userId`, `name` only). Email addresses and roles are available only to the user themselves (`GET /auth/me`) and to admins (`GET /admin/users`).
   - **Privacy & Deployment Considerations (F4):**
-    - `GET /users` requires authentication (`401` for anonymous requests) and is **not** public, but it returns the `email` and `role` of every active user. This is a deliberate discovery-feature decision inherited from the current React frontend contract (`FriendsActivity.jsx`).
-    - **Potential risks:** Any authenticated user can enumerate active user email addresses; open self-registration (`POST /auth/register`) increases the email-harvesting surface; and the endpoint is currently unpaginated (which should be reconsidered before public hosting).
-    - **Future deployment considerations:** Evaluate removing `email` from non-admin discovery responses (returning minimal public profile fields such as `userId` and `name`), adding pagination, adding per-user rate limiting, and enabling abuse monitoring before public production exposure.
+    - `GET /users` requires authentication (`401` for anonymous requests). Any signed-in user can list the names of active users; the endpoint is unpaginated.
+    - **Future deployment considerations:** Add pagination, per-user rate limiting, and abuse monitoring before public production exposure.
   - **Frontend Integration Note (Phase 8):** `react-frontend/src/components/FriendsActivity/FriendsActivity.jsx` currently calls `GET /users` using ordinary `axios` without attaching the JWT header; Phase 8 must migrate this call to the authenticated API client.
 - **POST `/users`** — Intentionally **NOT implemented** in Django (insecure unhashed password user creation in Spring; public registration uses `POST /auth/register`).
 - **GET `/users/email/{email}`** — Intentionally **NOT implemented** in Django (insecure public email lookup in Spring). `react-frontend/src/App.jsx` currently has a `/users/email/{email}` fallback; Phase 8 must replace it with the authenticated `GET /auth/me` endpoint.
@@ -303,7 +302,7 @@ Verified against the Spring Boot source files in `springboot-backend/movie-recom
 ### 1.9 AdminController (`/admin` and `/api/admin`)
 *(All `/admin/...` endpoints in Django require `IsAuthenticated` + `IsAdminRole` — DB `role == 'ADMIN'`; `401` if unauthenticated, `403` if `USER`.)*
 - **GET `/admin/users`** & **GET `/api/admin/users/`** -> Bare JSON array of `AdminUserSummaryDto` (`userId`, `name`, `email`, `role`, `ratingsCount`, `averageRatingGiven`, `watchlistCount`, `followingCount`), ordered by `userId`, computed via DB subqueries (no `password`).
-- **GET `/admin/users/{userId}`** & **GET `/api/admin/users/{userId}/`** -> `AdminUserDetailDto` (`user`, `ratings`, `watchlist`, `followedFriends`, `recentMessages` [up to 15], `totalRatings`, `averageRating`); `404` if missing; no `password`.
+- **GET `/admin/users/{userId}`** & **GET `/api/admin/users/{userId}/`** -> `AdminUserDetailDto` (`user`, `ratings`, `watchlist`, `followedFriends`, `recentMessages` [up to 15], `totalRatings`, `averageRating`); `404` if missing; no `password`; `watchlist` items omit the private `notes`.
 - **GET `/admin/stats`** & **GET `/api/admin/stats/`** -> `AdminStatsDto` (`totalUsers`, `totalMovies`, `totalRatings`, `totalWatchlistEntries`, `totalMessages`, `systemAverageRating`, `genreDistribution`).
 - **PUT `/admin/users/{userId}/role`** & **PUT `/api/admin/users/{userId}/role/`** -> Request JSON body `{"role": "USER" | "ADMIN"}`. Rejects invalid roles (`400`) and prevents demoting the last active `ADMIN` (`400`). Returns safe `UserProfileSerializer` (`200 OK`).
 - **DELETE `/admin/users/{userId}`** & **DELETE `/api/admin/users/{userId}/`** -> Prevents deleting the last active `ADMIN` (`400`). Deleting a user cascades `Rating`, `Watchlist`, and `Follow` records while preserving `ChatMessage` history (`SET_NULL` on `sender`/`receiver` with `senderName`/`receiverName` snapshots). Returns `204 No Content` (`404` if missing).

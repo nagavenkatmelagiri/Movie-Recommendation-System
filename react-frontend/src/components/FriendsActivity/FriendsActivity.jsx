@@ -545,7 +545,6 @@ export default function FriendsActivity({ userId }) {
                             {selectedFriend.name ? selectedFriend.name.charAt(0).toUpperCase() : "👤"}
                           </div>
                           <h3>{selectedFriend.name}</h3>
-                          <span className="ig-drawer-email">{selectedFriend.email}</span>
                           <button
                             className="ig-danger-pill-btn"
                             onClick={() => handleToggleFollow(selectedFriend)}
@@ -588,7 +587,6 @@ export default function FriendsActivity({ userId }) {
                                   <div className="ig-drawer-movie-info">
                                     <strong>{m.title}</strong>
                                     <span>{m.genre || "Cinema"}</span>
-                                    {m.notes && <em>"{m.notes}"</em>}
                                   </div>
                                   <div className="ig-drawer-movie-actions">
                                     <button
@@ -776,7 +774,6 @@ export default function FriendsActivity({ userId }) {
                         <span className="ig-user-card-handle">
                           @{userItem.name?.toLowerCase().replace(/\s+/g, "_") || `user_${userItem.userId}`}
                         </span>
-                        <span className="ig-user-card-email">{userItem.email}</span>
 
                         <div className="ig-user-card-actions">
                           <button

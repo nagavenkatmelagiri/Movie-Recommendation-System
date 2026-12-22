@@ -1,12 +1,13 @@
 import api from "./apiConfig.js";
 
-export async function submitRating({ movieId, score, reviewText = "" }) {
+export async function submitRating({ movieId, score, reviewText }) {
   const payload = {
     score: Number(score),
     movie: { movieId: Number(movieId) },
   };
-  if (reviewText !== undefined && reviewText !== null && String(reviewText).trim() !== "") {
-    payload.reviewText = String(reviewText);
+  // Left out: the stored review is kept. Empty string: the review is cleared.
+  if (reviewText !== undefined && reviewText !== null) {
+    payload.reviewText = String(reviewText).trim();
   }
   const res = await api.post("/ratings", payload);
   return res.data;

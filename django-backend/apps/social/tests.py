@@ -84,7 +84,7 @@ class FollowAPITests(TestCase):
         self.assertEqual(friends.status_code, 200)
         self.assertEqual(len(friends.data), 1)
         self.assertEqual(friends.data[0]['userId'], self.user2.user_id)
-        self.assertNotIn('password', friends.data[0])
+        self.assertEqual(set(friends.data[0].keys()), {'userId', 'name'})
 
         is_f = self.client.get(f'/follow/is-following/{self.user1.user_id}/{self.user2.user_id}')
         self.assertEqual(is_f.status_code, 200)
@@ -96,6 +96,7 @@ class FollowAPITests(TestCase):
         self.assertEqual(followers.status_code, 200)
         self.assertEqual(len(followers.data), 1)
         self.assertEqual(followers.data[0]['userId'], self.user1.user_id)
+        self.assertEqual(set(followers.data[0].keys()), {'userId', 'name'})
 
         # User1 unfollows User2
         self._auth_as('fa1@example.com')

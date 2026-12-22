@@ -686,7 +686,6 @@ export default function AdminView() {
                           <span className="watchlist-status-badge">{w.status || "PLAN_TO_WATCH"}</span>
                         </div>
                         <span className="watchlist-genre-sub">{w.genre || "Cinema"}</span>
-                        {w.notes && <p className="watchlist-notes-quote">"{w.notes}"</p>}
                       </div>
                     ))
                   )}

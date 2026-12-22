@@ -527,9 +527,11 @@ class AuthTests(TestCase):
             resp = self.client.get(url)
             self.assertEqual(resp.status_code, 200)
             self.assertIsInstance(resp.data, list)
-            emails = [u['email'] for u in resp.data]
-            self.assertIn(u_active.email, emails)
-            self.assertNotIn('dir_inactive@example.com', emails)
-            self.assertEqual(set(resp.data[0].keys()), {'userId', 'name', 'email', 'role'})
+            names = [u['name'] for u in resp.data]
+            self.assertIn(u_active.name, names)
+            self.assertNotIn('Inactive User', names)
+            for row in resp.data:
+                self.assertEqual(set(row.keys()), {'userId', 'name'})
+            self.assertNotIn('@example.com', str(resp.data))
             self.assertNotIn('password', str(resp.data))
             self.assertNotIn('is_superuser', str(resp.data))

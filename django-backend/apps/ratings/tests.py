@@ -133,7 +133,8 @@ class RatingAPITests(TestCase):
         friends = self.client.get(f'/ratings/friends/{self.user1.user_id}')
         self.assertEqual(friends.status_code, 200)
         self.assertEqual(len(friends.data), 1)
-        self.assertEqual(friends.data[0]['user']['userId'], self.user2.user_id)
+        self.assertEqual(friends.data[0]['user'], {'userId': self.user2.user_id, 'name': self.user2.name})
+        self.assertNotIn('ra2@example.com', friends.content.decode())
         self.assertEqual(self.client.get(f'/ratings/friends/{self.user2.user_id}').status_code, 403)
 
         # User/movie lookup: rated -> JSON; unrated -> empty 200 body; cross-user -> 403

@@ -3,7 +3,7 @@ from django.db import IntegrityError, transaction
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
 
-from apps.accounts.serializers import UserProfileSerializer
+from apps.accounts.serializers import PublicUserSerializer, UserProfileSerializer
 from apps.movies.models import Movie
 from apps.movies.serializers import MovieSerializer
 from apps.ratings.models import Rating
@@ -27,6 +27,11 @@ class RatingSerializer(serializers.ModelSerializer):
         model = Rating
         fields = ('ratingId', 'score', 'reviewText', 'movie', 'user')
         read_only_fields = ('ratingId', 'movie', 'user')
+
+
+class FriendRatingSerializer(RatingSerializer):
+    """Ratings by other people: the author is shown without email or role."""
+    user = PublicUserSerializer(read_only=True)
 
 
 class RatingUpsertSerializer(serializers.Serializer):

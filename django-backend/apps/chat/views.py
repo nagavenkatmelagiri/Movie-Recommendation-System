@@ -7,7 +7,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.chat.models import ChatMessage, MessageReaction
+from apps.chat.models import ChatMessage, ChatReadState, MessageReaction
 from apps.chat.serializers import ChatMessageCreateSerializer, ChatMessageSerializer
 
 User = get_user_model()
@@ -52,6 +52,25 @@ def _reaction_data(reaction):
     return {'messageId': reaction.message_id, 'userId': reaction.user_id, 'emoji': reaction.emoji}
 
 
+class ChatReadView(APIView):
+    """Marks a received message, and the earlier ones from the same sender, as read."""
+    permission_classes = (IsAuthenticated,)
+
+    def post(self, request, message_id):
+        message = get_object_or_404(
+            ChatMessage, id=int(message_id), receiver=request.user, sender__isnull=False,
+        )
+        state, created = ChatReadState.objects.get_or_create(
+            user=request.user, contact_id=message.sender_id, defaults={'last_read_message_id': message.id},
+        )
+        if not created:
+            # Another device may be further ahead; never go back
+            ChatReadState.objects.filter(id=state.id, last_read_message_id__lt=message.id).update(
+                last_read_message_id=message.id
+            )
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
 class ChatStateView(APIView):
     """What can change about messages that were already loaded. The chat page polls this."""
     permission_classes = (IsAuthenticated,)
@@ -60,7 +79,14 @@ class ChatStateView(APIView):
         reactions = MessageReaction.objects.filter(
             Q(message__sender=request.user) | Q(message__receiver=request.user)
         ).order_by('id')
-        return Response({'reactions': [_reaction_data(r) for r in reactions]}, status=status.HTTP_200_OK)
+        read_states = ChatReadState.objects.filter(user=request.user)
+        return Response(
+            {
+                'reactions': [_reaction_data(r) for r in reactions],
+                'readUpTo': {str(s.contact_id): s.last_read_message_id for s in read_states},
+            },
+            status=status.HTTP_200_OK,
+        )
 
 
 class ChatConversationView(APIView):

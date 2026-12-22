@@ -1,10 +1,12 @@
 from datetime import datetime, timezone
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
-from django.test import TestCase
+from django.db import connection
+from django.db.migrations.executor import MigrationExecutor
+from django.test import TestCase, TransactionTestCase
 from rest_framework.test import APIClient
 
-from apps.chat.models import ChatMessage, MessageReaction
+from apps.chat.models import ChatMessage, ChatReadState, MessageReaction
 from apps.movies.models import Movie
 
 User = get_user_model()
@@ -229,3 +231,55 @@ class ChatAPITests(TestCase):
         self.assertEqual(self.client.delete(url).status_code, 204)
         self.assertEqual(self.client.delete(url).status_code, 204)
         self.assertEqual(MessageReaction.objects.get().user, self.user2)
+
+    def test_only_the_recipient_can_mark_messages_as_read(self):
+        def send(sender, receiver):
+            return ChatMessage.objects.create(sender=sender, receiver=receiver, message='Hi').id
+
+        first, second, own = send(self.user1, self.user2), send(self.user1, self.user2), send(self.user2, self.user1)
+        self.assertEqual(self.client.post(f'/messages/{first}/read').status_code, 401)
+        self.client.force_authenticate(self.user2)
+        self.assertEqual(self.client.get('/messages/state').data['readUpTo'], {})
+        self.assertEqual(self.client.post(f'/messages/{second}/read').status_code, 204)
+        # An older message from another device does not make newer ones unread again
+        self.assertEqual(self.client.post(f'/messages/{first}/read').status_code, 204)
+        self.assertEqual(self.client.get('/messages/state').data['readUpTo'], {str(self.user1.user_id): second})
+        self.assertEqual(self.client.post(f'/messages/{own}/read').status_code, 404)
+        self.assertEqual(self.client.post('/messages/999999/read').status_code, 404)
+
+        # The sender cannot mark it, and is not told that it was read
+        self.client.force_authenticate(self.user1)
+        self.assertEqual(self.client.post(f'/messages/{second}/read').status_code, 404)
+        self.assertEqual(self.client.get('/messages/state').data, {'reactions': [], 'readUpTo': {}})
+        self.assertNotIn('read', str(self.client.get(f'/messages/user/{self.user1.user_id}').data).lower())
+        self.client.force_authenticate(self.user3)
+        self.assertEqual(self.client.post(f'/messages/{second}/read').status_code, 404)
+        self.assertEqual(ChatReadState.objects.count(), 1)
+
+
+class ReadStateMigrationTests(TransactionTestCase):
+    def migrate(self, name):
+        executor = MigrationExecutor(connection)
+        executor.migrate([('chat', name)])
+        return executor.loader.project_state([('chat', name)]).apps
+
+    def tearDown(self):
+        executor = MigrationExecutor(connection)
+        executor.migrate(executor.loader.graph.leaf_nodes())
+
+    def test_existing_messages_count_as_read_and_are_not_changed(self):
+        users = [User.objects.create_user(email=f'm{i}@example.com', password='pw', name=f'M{i}') for i in range(3)]
+        a, b, c = [u.user_id for u in users]
+        apps = self.migrate('0005_message_reactions')
+        old = apps.get_model('chat', 'ChatMessage')
+        for sender, receiver in ((a, b), (a, b), (b, a), (None, b), (a, None), (c, c)):
+            old.objects.create(sender_id=sender, receiver_id=receiver, message='Hi')
+        before = list(old.objects.order_by('id').values())
+        ids = [row['id'] for row in before]
+
+        apps = self.migrate('0006_chat_read_states')
+        states = apps.get_model('chat', 'ChatReadState').objects.values_list('user_id', 'contact_id', 'last_read_message_id')
+        self.assertEqual(set(states), {(b, a, ids[1]), (a, b, ids[2]), (c, c, ids[5])})
+
+        apps = self.migrate('0005_message_reactions')
+        self.assertEqual(list(apps.get_model('chat', 'ChatMessage').objects.order_by('id').values()), before)

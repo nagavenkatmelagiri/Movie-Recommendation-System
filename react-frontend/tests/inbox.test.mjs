@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildContacts, getConversationWith, loadSeen, mergeMessages, saveSeen } from "../src/services/inbox.js";
+import { buildContacts, getConversationWith, mergeMessages } from "../src/services/inbox.js";
 import { startPolling } from "../src/services/polling.js";
 
 const msg = (id, senderId, receiverId) => ({
@@ -18,7 +18,7 @@ test("B1: the inbox lists everyone who exchanged messages, then the other people
 
 test("B1: opening or answering a chat makes its messages read; later ones are unread again", () => {
   const messages = [msg(1, 2, 1), msg(2, 2, 1)];
-  const unread = (list, seen) => buildContacts({ userId: 1, messages: list, seen })[0].unread;
+  const unread = (list, readUpTo) => buildContacts({ userId: 1, messages: list, readUpTo })[0].unread;
   assert.equal(unread(messages, {}), 2);
   assert.equal(unread(messages, { 2: 1 }), 1);
   assert.equal(unread(messages, { 2: 2 }), 0);
@@ -26,14 +26,8 @@ test("B1: opening or answering a chat makes its messages read; later ones are un
   assert.equal(unread([...messages, msg(3, 1, 2), msg(4, 2, 1)], { 2: 2 }), 1);
 });
 
-test("B1: merging keeps order, drops duplicates, and read state survives bad storage", () => {
+test("B1: merging keeps order and drops duplicates", () => {
   assert.deepEqual(mergeMessages([msg(1, 1, 2), msg(4, 1, 2)], [msg(4, 1, 2), msg(3, 2, 1)]).map((m) => m.id), [1, 3, 4]);
-  const store = {};
-  const storage = { getItem: (k) => store[k] ?? null, setItem: (k, v) => (store[k] = v) };
-  saveSeen(1, { 2: 7 }, storage);
-  assert.deepEqual(loadSeen(1, storage), { 2: 7 });
-  assert.deepEqual(loadSeen(9, storage), {});
-  assert.deepEqual(loadSeen(1, { getItem: () => "{broken" }), {});
 });
 
 test("B1: polling pauses while the tab is hidden, resumes at once, never overlaps, and stops", async (t) => {

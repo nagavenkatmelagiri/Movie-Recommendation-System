@@ -10,9 +10,9 @@ import {
   getUsersDirectory,
   unfollowUser,
 } from "../../services/socialService";
-import { getAllUserMessages, getChatState, sendMessage, setReaction } from "../../services/chatService";
+import { getAllUserMessages, getChatState, markMessageRead, sendMessage, setReaction } from "../../services/chatService";
 import { formatQuickAddMessage } from "../../services/displayHelpers";
-import { buildContacts, getConversationWith, loadSeen, mergeMessages, saveSeen } from "../../services/inbox";
+import { buildContacts, getConversationWith, mergeMessages } from "../../services/inbox";
 import { startPolling } from "../../services/polling";
 import { getSharedMovie } from "../../services/sharedMovie";
 import LoadError from "../Common/LoadError";
@@ -42,7 +42,7 @@ export default function FriendsActivity({ userId }) {
   // Chat State
   const [allMessages, setAllMessages] = useState([]);
   const [messagesError, setMessagesError] = useState("");
-  const [seen, setSeen] = useState(() => loadSeen(normalizedUserId));
+  const [readUpTo, setReadUpTo] = useState({});
   const [messageInput, setMessageInput] = useState("");
   const [showMoviePicker, setShowMoviePicker] = useState(false);
   const [movieSearchQuery, setMovieSearchQuery] = useState("");
@@ -61,11 +61,12 @@ export default function FriendsActivity({ userId }) {
   // Counts the changes made here, so an older answer from the server cannot undo them on screen
   const chatStateChangesRef = useRef(0);
 
-  const contacts = buildContacts({ userId: normalizedUserId, messages: allMessages, friends, seen });
+  const contacts = buildContacts({ userId: normalizedUserId, messages: allMessages, friends, readUpTo });
   const messages = selectedFriend
     ? getConversationWith(allMessages, normalizedUserId, selectedFriend.userId)
     : [];
   const lastMessageId = messages.at(-1)?.id || 0;
+  const lastReceivedId = messages.findLast((msg) => msg.senderId === selectedFriend.userId)?.id || 0;
   const isFollowingSelected = friends.some((f) => f.userId === selectedFriend?.userId);
 
   const showToast = (msg) => {
@@ -131,7 +132,10 @@ export default function FriendsActivity({ userId }) {
         getChatState(),
       ]);
       addMessages(list);
-      if (changes === chatStateChangesRef.current) setReactions(state.reactions);
+      if (changes === chatStateChangesRef.current) {
+        setReactions(state.reactions);
+        setReadUpTo(state.readUpTo);
+      }
       setMessagesError("");
     } catch (e) {
       setMessagesError(extractApiErrorMessage(e, "Messages could not be loaded."));
@@ -142,18 +146,25 @@ export default function FriendsActivity({ userId }) {
     latestMessageIdRef.current = 0;
     setAllMessages([]);
     setReactions([]);
-    setSeen(loadSeen(normalizedUserId));
+    setReadUpTo({});
     fetchNewMessages();
     return startPolling(fetchNewMessages, POLL_INTERVAL_MS);
   }, [normalizedUserId]);
 
-  // A chat that is open on screen counts as read
+  // A chat that is open on screen counts as read. If saving that fails, the next check shows the
+  // messages as unread again, which runs this effect again.
+  const hasUnread = lastReceivedId > (readUpTo[selectedFriend?.userId] || 0);
   useEffect(() => {
-    if (activeTab !== "CHAT" || !selectedFriend || lastMessageId <= (seen[selectedFriend.userId] || 0)) return;
-    const next = { ...loadSeen(normalizedUserId), [selectedFriend.userId]: lastMessageId };
-    setSeen(next);
-    saveSeen(normalizedUserId, next);
-  }, [activeTab, selectedFriend, lastMessageId]);
+    if (activeTab !== "CHAT" || !hasUnread) return;
+    const contactId = selectedFriend.userId;
+    chatStateChangesRef.current += 1;
+    setReadUpTo((prev) => ({ ...prev, [contactId]: lastReceivedId }));
+    markMessageRead(lastReceivedId)
+      .catch(() => {})
+      .finally(() => {
+        chatStateChangesRef.current += 1;
+      });
+  }, [activeTab, selectedFriend?.userId, lastReceivedId, hasUnread]);
 
   const watchlistRequestRef = useRef(0);
   const fetchFriendWatchlist = async (friendId) => {

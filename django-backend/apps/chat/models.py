@@ -66,3 +66,20 @@ class MessageReaction(models.Model):
 
     def __str__(self):
         return f'{self.emoji} on message {self.message_id}'
+
+class ChatReadState(models.Model):
+    """How far a user has read the messages from one contact. Never shown to the contact."""
+
+    id = models.BigAutoField(primary_key=True)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='chat_read_states')
+    contact = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='+')
+    last_read_message_id = models.BigIntegerField()
+
+    class Meta:
+        db_table = 'chat_read_states'
+        constraints = [
+            models.UniqueConstraint(fields=['user', 'contact'], name='unique_read_state_per_contact'),
+        ]
+
+    def __str__(self):
+        return f'User {self.user_id} read user {self.contact_id} up to message {self.last_read_message_id}'

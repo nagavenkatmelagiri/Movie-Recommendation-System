@@ -74,6 +74,7 @@
 [DONE] D Mood search: a documented word list (`ml-recommendation/model/moods.py`) maps moods to MovieLens genres; films that do not fit are left out, and popular picks are labelled as such
 [DONE] C3 Quality check: `python -m evaluation.quality_check` in ml-recommendation measures precision@10 and mood search on the real dataset with a fixed seed
 [DONE] Chat reactions are saved: new table `message_reactions` (migration `chat.0005`), one reaction per person per message
+[DONE] Read status is kept on the server: new table `chat_read_states` (migration `chat.0006`); messages from before the migration count as read
 
 ## NOT YET MIGRATED
 

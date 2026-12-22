@@ -152,7 +152,7 @@ test("follow someone and see their ratings", async ({ page, request }) => {
   await expect(page.getByText("critic secret")).toHaveCount(0);
 });
 
-test("chat with a stranger, see new messages, and open a shared watchlist", async ({ page, request }) => {
+test("chat with a stranger, see new messages, and open a shared watchlist", async ({ page, request, context }) => {
   const alice = await createUser(request, "Alice");
   const bob = await createUser(request, `Bob${Date.now()}`);
   const movie = await findMovie(request, "Blade Runner");
@@ -188,11 +188,19 @@ test("chat with a stranger, see new messages, and open a shared watchlist", asyn
   const received = await bob.get(`/messages/user/${bob.userId}`);
   expect(received[0].sharedMovieTitle).toBe("Matrix, The (1999)");
 
-  // Nobody was followed along the way, and the read state survives a reload
+  // Nobody was followed along the way, and another device agrees that everything was read
   expect(await alice.get(`/follow/${alice.userId}`)).toEqual([]);
-  await page.reload();
-  await expect(thread).toBeVisible();
-  await expect(thread.locator(".ig-unread-badge")).toHaveCount(0);
+  const phone = await context.browser().newContext({ baseURL: process.env.E2E_WEB_URL });
+  const other = await phone.newPage();
+  await signIn(other, alice.email);
+  await other.goto("/friends");
+  const otherThread = other.locator(".ig-thread-item", { hasText: bob.name });
+  await expect(otherThread).toBeVisible();
+  await expect(otherThread.locator(".ig-unread-badge")).toHaveCount(0);
+  await page.goto("/movies");
+  await bob.post("/messages", { receiverId: alice.userId, message: "One more thing" });
+  await expect(otherThread.getByLabel("1 unread messages")).toBeVisible({ timeout: 15000 });
+  await phone.close();
 });
 
 test("a reaction is kept after a reload, reaches the other person, and can be changed or removed", async ({ page, request }) => {

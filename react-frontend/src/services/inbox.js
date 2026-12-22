@@ -1,5 +1,3 @@
-const SEEN_KEY_PREFIX = "moviezone_seen_messages_";
-
 /** Adds new messages to the known ones, without duplicates, oldest first. */
 export function mergeMessages(known, incoming) {
   const byId = new Map(known.map((msg) => [msg.id, msg]));
@@ -21,9 +19,10 @@ export function getConversationWith(messages, userId, contactId) {
 
 /**
  * Everyone the user has exchanged messages with, latest first, then the other people they follow.
- * A message is unread until its chat was opened in this browser or the user replied to it.
+ * A message is unread until its chat was opened (`readUpTo` holds the last read message ID per
+ * contact, from the server) or the user replied to it.
  */
-export function buildContacts({ userId, messages, friends = [], seen = {} }) {
+export function buildContacts({ userId, messages, friends = [], readUpTo = {} }) {
   const contacts = new Map();
   messages.forEach((msg) => {
     const person = otherPerson(msg, userId);
@@ -32,7 +31,7 @@ export function buildContacts({ userId, messages, friends = [], seen = {} }) {
     const incoming = msg.senderId === person.userId;
     contact.name = person.name || contact.name;
     contact.lastMessage = msg;
-    contact.unread = !incoming ? 0 : contact.unread + (msg.id > (seen[person.userId] || 0) ? 1 : 0);
+    contact.unread = !incoming ? 0 : contact.unread + (msg.id > (readUpTo[person.userId] || 0) ? 1 : 0);
     contacts.set(person.userId, contact);
   });
   const recent = [...contacts.values()].sort((a, b) => b.lastMessage.id - a.lastMessage.id);
@@ -41,20 +40,4 @@ export function buildContacts({ userId, messages, friends = [], seen = {} }) {
     if (contact) contact.name = friend.name || contact.name;
   });
   return [...recent, ...friends.filter((f) => !contacts.has(f.userId)).map((f) => ({ ...f, unread: 0 }))];
-}
-
-export function loadSeen(userId, storage) {
-  try {
-    return JSON.parse((storage || window.localStorage).getItem(SEEN_KEY_PREFIX + userId)) || {};
-  } catch {
-    return {};
-  }
-}
-
-export function saveSeen(userId, seen, storage) {
-  try {
-    (storage || window.localStorage).setItem(SEEN_KEY_PREFIX + userId, JSON.stringify(seen));
-  } catch {
-    // Storage can be full or blocked; unread counts then reset on reload
-  }
 }

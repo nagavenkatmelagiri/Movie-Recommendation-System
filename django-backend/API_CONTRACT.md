@@ -260,7 +260,9 @@ Verified against the Spring Boot source files in `springboot-backend/movie-recom
   - **Auth Required:** Yes. Only the sender and the receiver of the message; anyone else gets `404`.
   - **PUT request:** `{"emoji": "🔥"}`, one of ❤️ 🔥 🍿 👏 😂 (`400` otherwise). Each person has at most one reaction per message, so this replaces an earlier one. **Response (`200`):** `{"messageId", "userId", "emoji"}`. **DELETE** removes one's own reaction (`204`, also if there is none).
 - **GET `/messages/state`** & **GET `/api/messages/state/`**
-  - **Auth Required:** Yes. What can change about messages that were already loaded, for the logged-in user's own conversations: `{"reactions": [{"messageId", "userId", "emoji"}]}`. The chat page polls it.
+  - **Auth Required:** Yes. What can change about messages that were already loaded, for the logged-in user's own conversations: `{"reactions": [{"messageId", "userId", "emoji"}], "readUpTo": {"<contactId>": <messageId>}}`. `readUpTo` is the last message from each contact that the logged-in user has read. The chat page polls it.
+- **POST `/messages/{messageId}/read`** & **POST `/api/messages/{messageId}/read/`**
+  - **Auth Required:** Yes. Only the receiver of the message; anyone else gets `404`. Marks it and earlier messages from the same sender as read (`204`). The sender is not told.
 - **Sample cURL Commands:**
   ```bash
   # Follow & check friends

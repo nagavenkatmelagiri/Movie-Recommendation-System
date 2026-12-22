@@ -31,10 +31,18 @@ export async function getAllUserMessages(userId, afterId = 0) {
   return Array.isArray(res.data) ? res.data : [];
 }
 
-/** Changes to messages that are already loaded: { reactions: [{ messageId, userId, emoji }] } */
+/**
+ * Changes to messages that are already loaded:
+ * { reactions: [{ messageId, userId, emoji }], readUpTo: { [contactId]: messageId } }
+ */
 export async function getChatState() {
   const res = await api.get("/messages/state");
   return res.data;
+}
+
+/** Marks a received message, and the earlier ones from the same person, as read. */
+export async function markMessageRead(messageId) {
+  await api.post(`/messages/${messageId}/read`);
 }
 
 /** Sets the user's reaction to a message, or removes it when `emoji` is null. */

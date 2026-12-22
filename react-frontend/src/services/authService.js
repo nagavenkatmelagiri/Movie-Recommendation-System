@@ -3,6 +3,7 @@ import api, { API_BASE_URL } from "./apiConfig.js";
 import {
   clearAuthSession,
   getRefreshToken,
+  getStoredUser,
   setAuthSession,
   updateAccessToken,
 } from "./authStorage.js";
@@ -37,6 +38,18 @@ export async function loginUser({ email, password }) {
 export async function fetchCurrentUser() {
   const res = await api.get("/auth/me");
   return res.data;
+}
+
+export async function updateName(name) {
+  const { data } = await api.patch("/auth/me", { name });
+  setAuthSession({ ...getStoredUser(), userId: data.userId, email: data.email, role: data.role, name: data.name });
+  return data;
+}
+
+/** Ends this person's other sessions. This one goes on with the tokens in the answer. */
+export async function changePassword({ currentPassword, newPassword }) {
+  const { data } = await api.post("/auth/password", { currentPassword, newPassword });
+  updateAccessToken(data.token, data.refreshToken);
 }
 
 export async function logoutUser() {

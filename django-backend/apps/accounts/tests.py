@@ -556,3 +556,82 @@ class AuthTests(TestCase):
             self.assertNotIn('@example.com', str(resp.data))
             self.assertNotIn('password', str(resp.data))
             self.assertNotIn('is_superuser', str(resp.data))
+
+
+class ProfileTests(TestCase):
+    PASSWORD = 'StrongPass!2026'
+
+    def setUp(self):
+        cache.clear()
+        self.user = User.objects.create_user(email='me@example.com', password=self.PASSWORD, name='Old Name')
+        self.client = APIClient()
+        self.session = self.sign_in()
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {self.session['token']}")
+
+    def sign_in(self, password=PASSWORD):
+        return APIClient().post('/auth/login', {'email': 'me@example.com', 'password': password}, format='json').data
+
+    def change(self, current=PASSWORD, new='Another-Pass-77'):
+        return self.client.post('/auth/password', {'currentPassword': current, 'newPassword': new}, format='json')
+
+    def refresh(self, token):
+        return APIClient().post('/auth/refresh', {'refreshToken': token}, format='json').status_code
+
+    def test_only_the_name_can_be_changed(self):
+        resp = self.client.patch('/auth/me', {
+            'name': '  New Name ', 'email': 'other@example.com', 'role': 'ADMIN', 'is_staff': True,
+        }, format='json')
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.data, {
+            'userId': self.user.pk, 'name': 'New Name', 'email': 'me@example.com', 'role': 'USER',
+        })
+        self.user.refresh_from_db()
+        self.assertEqual((self.user.name, self.user.email, self.user.role, self.user.is_staff),
+                         ('New Name', 'me@example.com', 'USER', False))
+
+    def test_a_name_is_required_and_has_a_limit(self):
+        for data in ({}, {'name': '   '}, {'name': None}, {'name': 'x' * 256}):
+            resp = self.client.patch('/api/auth/me/', data, format='json')
+            self.assertEqual(resp.status_code, 400, data)
+            self.assertIn('name', resp.data)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.name, 'Old Name')
+
+    def test_profile_and_password_need_a_session(self):
+        guest = APIClient()
+        self.assertEqual(guest.patch('/auth/me', {'name': 'x'}, format='json').status_code, 401)
+        self.assertEqual(guest.post('/auth/password', {}, format='json').status_code, 401)
+
+    def test_a_new_password_ends_the_other_sessions_only(self):
+        elsewhere = self.sign_in()['refreshToken']
+        rotated = APIClient().post('/auth/refresh', {'refreshToken': self.sign_in()['refreshToken']}, format='json').data
+        other = User.objects.create_user(email='other@example.com', password=self.PASSWORD)
+        others_token = str(RefreshToken.for_user(other))
+
+        resp = self.change()
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(self.sign_in().get('detail'), 'Invalid email or password.')
+        self.assertIn('token', self.sign_in('Another-Pass-77'))
+        for token in (elsewhere, rotated['refreshToken'], self.session['refreshToken']):
+            self.assertEqual(self.refresh(token), 401)
+        self.assertEqual(self.refresh(resp.data['refreshToken']), 200)
+        self.assertEqual(self.refresh(others_token), 200)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {resp.data['token']}")
+        self.assertEqual(self.client.get('/auth/me').status_code, 200)
+
+    def test_refused_password_changes_change_nothing(self):
+        for current, new, field in (
+            ('Wrong-Pass-11', 'Another-Pass-77', 'currentPassword'),
+            (self.PASSWORD, self.PASSWORD, 'newPassword'),
+            (self.PASSWORD, 'password', 'newPassword'),
+            (self.PASSWORD, 'me@example.com', 'newPassword'),
+        ):
+            resp = self.change(current, new)
+            self.assertEqual((resp.status_code, set(resp.data)), (400, {field}), new)
+        self.assertEqual(self.refresh(self.session['refreshToken']), 200)
+        self.assertIn('token', self.sign_in())
+
+    def test_guessing_the_current_password_is_limited(self):
+        for _ in range(5):
+            self.assertEqual(self.change('Wrong-Pass-11').status_code, 400)
+        self.assertEqual(self.change().status_code, 429)

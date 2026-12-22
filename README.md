@@ -84,6 +84,12 @@ cd react-frontend; npm run dev
 
 Run `migrate` again after getting a new version of the code.
 
+Someone who forgot their password cannot reset it on the site, which sends no email. You can set a new one:
+
+```powershell
+cd django-backend; .\venv\Scripts\python.exe manage.py changepassword person@example.com
+```
+
 ## Test
 
 Run each line from this folder.

@@ -1,5 +1,5 @@
-import React, { useState } from "react";
-import Icon from "../../components/Common/Icon";
+import React from "react";
+import PasswordField from "../../components/Common/PasswordField";
 
 // Tone and shape of the blank cards in the picture. They stand for no film in particular.
 const WALL = [
@@ -22,7 +22,6 @@ export default function AuthView({
   handleAuth,
 }) {
   const isLogin = authMode === "login";
-  const [showPassword, setShowPassword] = useState(false);
   const submitLabel = isLogin
     ? authLoading ? "Signing In..." : "Sign In to Cinema"
     : authLoading ? "Creating Account..." : "Create Account";
@@ -82,35 +81,7 @@ export default function AuthView({
               required
             />
           </label>
-          <div className="field">
-            <label htmlFor="auth-password">Password</label>
-            <div className="input-with-button">
-              <input
-                id="auth-password"
-                type={showPassword ? "text" : "password"}
-                className="input"
-                autoComplete={isLogin ? "current-password" : "new-password"}
-                placeholder="••••••••"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                aria-describedby={isLogin ? undefined : "auth-password-rules"}
-                required
-              />
-              <button
-                type="button"
-                className="btn btn-icon"
-                aria-label={showPassword ? "Hide password" : "Show password"}
-                onClick={() => setShowPassword(!showPassword)}
-              >
-                <Icon name={showPassword ? "eyeOff" : "eye"} />
-              </button>
-            </div>
-            {!isLogin && (
-              <small id="auth-password-rules">
-                At least 8 characters. Not only numbers, not a common password, and not like your name or email.
-              </small>
-            )}
-          </div>
+          <PasswordField id="auth-password" value={password} onChange={setPassword} isNew={!isLogin} />
           <button type="submit" className="btn btn-primary" disabled={authLoading}>
             {submitLabel}
           </button>

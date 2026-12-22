@@ -8,9 +8,10 @@ const LINKS = [
   ["/movies", "Explore Catalog"],
   ["/watchlist", "My Watchlist"],
   ["/friends", "Friends"],
+  ["/profile", "Profile"],
 ];
 
-export default function NavBar({ token, onLogout, email, role }) {
+export default function NavBar({ token, onLogout, role }) {
   const { pathname } = useLocation();
   // Only narrow screens show the menu button; wide screens always show the links
   const [menuOpen, setMenuOpen] = useState(false);
@@ -65,7 +66,6 @@ export default function NavBar({ token, onLogout, email, role }) {
         </nav>
 
         <div className={`navbar-actions ${menuOpen ? "open" : ""}`}>
-          {email && <span className="navbar-user">{email.split("@")[0]}</span>}
           <button type="button" onClick={onLogout} className="btn btn-sm">
             Sign Out
           </button>

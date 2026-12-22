@@ -92,11 +92,6 @@
   margin-left: auto;
 }
 
-.navbar-user {
-  color: var(--muted);
-  font-size: var(--text-s);
-}
-
 .navbar-menu-btn {
   display: none;
   margin-left: auto;
@@ -496,4 +491,30 @@
   .admin-table td {
     white-space: nowrap;
   }
+}
+
+/* Profile */
+.profile-forms {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: var(--s6);
+  max-width: 960px;
+}
+
+.profile-forms h2 {
+  margin-bottom: var(--s4);
+}
+
+.profile-forms .btn-primary {
+  justify-self: start;
+}
+
+.profile-forms .notice {
+  margin-top: var(--s4);
+}
+
+.profile-email {
+  font-size: var(--text-m);
+  font-weight: 400;
+  overflow-wrap: anywhere;
 }

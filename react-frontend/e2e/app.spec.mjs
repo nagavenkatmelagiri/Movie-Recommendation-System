@@ -50,6 +50,46 @@ test("register, log in and log out", async ({ page }) => {
   await expect(page).toHaveURL(/\/auth/);
 });
 
+test("change the name and the password on the profile page", async ({ page, request, browser }) => {
+  const user = await createUser(request, "Changer");
+  const newPassword = `New-${PASSWORD}`;
+  const elsewhere = await browser.newContext({ baseURL: process.env.E2E_WEB_URL });
+  const otherPage = await elsewhere.newPage();
+  await signIn(otherPage, user.email);
+
+  await signIn(page, user.email);
+  await page.getByRole("link", { name: "Profile" }).click();
+  await expect(page.getByText(user.email)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save name" })).toBeDisabled();
+  await page.getByLabel("Name").fill("Changed Name");
+  await page.getByRole("button", { name: "Save name" }).click();
+  await expect(page.getByText("Your name is saved.")).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel("Name")).toHaveValue("Changed Name");
+
+  const change = async (current) => {
+    await page.getByLabel("Current password", { exact: true }).fill(current);
+    await page.getByLabel("New password", { exact: true }).fill(newPassword);
+    await page.getByRole("button", { name: "Change password" }).click();
+  };
+  await change("not-my-password");
+  await expect(page.getByText("Your current password is not right.")).toBeVisible();
+  await change(PASSWORD);
+  await expect(page.getByText("Your password is changed.")).toBeVisible();
+
+  // This session goes on, also when it needs a new token; the other one ends
+  for (const tab of [page, otherPage]) {
+    await tab.evaluate(() => sessionStorage.setItem("mz_access_token", "expired"));
+    await tab.goto("/profile");
+  }
+  await expect(page.getByText(user.email)).toBeVisible();
+  await expect(otherPage).toHaveURL(/\/auth/);
+  await elsewhere.close();
+  const login = (password) => request.post(`${API}/auth/login`, { data: { email: user.email, password } });
+  expect((await login(PASSWORD)).status()).toBe(401);
+  expect((await login(newPassword)).status()).toBe(200);
+});
+
 test("data left by the old site or an expired session does not stop anyone from signing in", async ({ page, request }) => {
   const user = await createUser(request, "Returning");
   await page.goto("/auth");
@@ -498,6 +538,9 @@ test.describe("on a 375 px wide phone", () => {
     await page.getByRole("button", { name: "Who can see my watchlist?" }).click();
     await expect(page.locator(".watchlist-access-panel li")).toHaveCount(1);
     await fits("watchlist");
+    await page.goto("/profile");
+    await expect(page.getByRole("button", { name: "Change password" })).toBeVisible();
+    await fits("profile");
     await page.goto("/friends");
     await expect(page.locator(".ig-thread-item")).toBeVisible();
     await fits("friends");

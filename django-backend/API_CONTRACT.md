@@ -73,6 +73,13 @@ Verified against the Spring Boot source files in `springboot-backend/movie-recom
     }
     ```
   - **Behavior:** Uses `request.user` from JWT authentication; never accepts `userId` from request parameters and never exposes `password`, `is_superuser`, or internal fields.
+- **PATCH `/auth/me`** & **PATCH `/api/auth/me/`**
+  - **Auth Required:** Yes. **Request:** `{"name": "New Name"}` (required, not blank, at most 255 characters). Other fields are ignored.
+  - **Response (`200 OK`):** the profile, as for `GET /auth/me`.
+- **POST `/auth/password`** & **POST `/api/auth/password/`**
+  - **Auth Required:** Yes. **Request:** `{"currentPassword": "...", "newPassword": "..."}`
+  - **Response (`200 OK`):** `{"token": "...", "tokenType": "Bearer", "refreshToken": "..."}`. All earlier refresh tokens of this person stop working; earlier access tokens end within 15 minutes.
+  - **Errors:** `400` with `currentPassword` or `newPassword` (the rules of registering), `429` after 5 tries in a minute.
 - **JWT Policy & Permissions (`config/settings.py`, `apps/accounts/permissions.py`):**
   - Access token lifetime: `15 minutes`; Refresh token lifetime: `7 days`; `AUTH_HEADER_TYPES = ('Bearer',)`; `USER_ID_FIELD = 'user_id'`; `USER_ID_CLAIM = 'user_id'`.
   - Reusable permissions: `IsAuthenticated` and `IsAdminRole` (checks `request.user.is_authenticated`, `request.user.is_active`, and current DB `request.user.role == 'ADMIN'`, never trusting a stale JWT claim or client-supplied role).

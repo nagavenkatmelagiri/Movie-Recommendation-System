@@ -9,6 +9,8 @@ from rest_framework.views import APIView
 from apps.accounts.serializers import (
     LoginSerializer,
     LogoutSerializer,
+    PasswordChangeSerializer,
+    ProfileUpdateSerializer,
     PublicUserSerializer,
     RefreshTokenSerializer,
     RegisterSerializer,
@@ -91,6 +93,24 @@ class MeView(APIView):
     def get(self, request):
         serializer = UserProfileSerializer(request.user)
         return Response(serializer.data, status=status.HTTP_200_OK)
+
+    def patch(self, request):
+        serializer = ProfileUpdateSerializer(request.user, data=request.data)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(UserProfileSerializer(request.user).data, status=status.HTTP_200_OK)
+
+
+class PasswordChangeView(APIView):
+    """A wrong current password is a 400, because a 401 means that the session is over."""
+    permission_classes = (IsAuthenticated,)
+    throttle_classes = (ScopedRateThrottle,)
+    throttle_scope = 'auth_password'
+
+    def post(self, request):
+        serializer = PasswordChangeSerializer(data=request.data, context={'request': request})
+        serializer.is_valid(raise_exception=True)
+        return Response(serializer.save(), status=status.HTTP_200_OK)
 
 
 class UserDirectoryView(APIView):

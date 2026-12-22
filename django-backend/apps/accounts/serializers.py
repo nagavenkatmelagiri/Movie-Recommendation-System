@@ -7,6 +7,7 @@ from rest_framework.exceptions import AuthenticationFailed, PermissionDenied
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.serializers import TokenRefreshSerializer as SimpleJWTRefreshSerializer
 from rest_framework_simplejwt.settings import api_settings
+from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from apps.accounts.models import UserManager, UserRole
@@ -158,6 +159,45 @@ class UserProfileSerializer(serializers.ModelSerializer):
         model = User
         fields = ('userId', 'name', 'email', 'role')
         read_only_fields = fields
+
+
+class ProfileUpdateSerializer(serializers.ModelSerializer):
+    """What people may change about themselves. Email and role are not among it."""
+    name = serializers.CharField(max_length=255)
+
+    class Meta:
+        model = User
+        fields = ('name',)
+
+
+class PasswordChangeSerializer(serializers.Serializer):
+    currentPassword = serializers.CharField(write_only=True, trim_whitespace=False)
+    newPassword = serializers.CharField(write_only=True, trim_whitespace=False)
+
+    def validate(self, attrs):
+        user = self.context['request'].user
+        if not user.check_password(attrs['currentPassword']):
+            raise serializers.ValidationError({'currentPassword': ['Your current password is not right.']})
+        if attrs['newPassword'] == attrs['currentPassword']:
+            raise serializers.ValidationError({'newPassword': ['The new password is the same as the current one.']})
+        try:
+            validate_password(attrs['newPassword'], user=user)
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError({'newPassword': list(exc.messages)})
+        return attrs
+
+    def save(self):
+        """Sets the password, ends every session of this person and returns the tokens of a new one."""
+        user = self.context['request'].user
+        with transaction.atomic():
+            user.set_password(self.validated_data['newPassword'])
+            user.save(update_fields=['password'])
+            BlacklistedToken.objects.bulk_create(
+                [BlacklistedToken(token=token) for token in OutstandingToken.objects.filter(user=user)],
+                ignore_conflicts=True,
+            )
+            refresh = RefreshToken.for_user(user)
+        return {'token': str(refresh.access_token), 'tokenType': 'Bearer', 'refreshToken': str(refresh)}
 
 
 class PublicUserSerializer(serializers.ModelSerializer):

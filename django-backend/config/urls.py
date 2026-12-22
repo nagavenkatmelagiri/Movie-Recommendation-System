@@ -6,6 +6,7 @@ from apps.accounts.views import (
     LoginView,
     LogoutView,
     MeView,
+    PasswordChangeView,
     RefreshView,
     RegisterView,
     SpringRegisterView,
@@ -39,6 +40,7 @@ urlpatterns = [
     re_path(r'^auth/refresh/?$', RefreshView.as_view(), name='spring_auth_refresh'),
     re_path(r'^auth/logout/?$', LogoutView.as_view(), name='spring_auth_logout'),
     re_path(r'^auth/me/?$', MeView.as_view(), name='spring_auth_me'),
+    re_path(r'^auth/password/?$', PasswordChangeView.as_view(), name='password_change'),
 
     # Existing Django /api/auth/ Routes
     re_path(r'^api/auth/register/?$', RegisterView.as_view(), name='auth_register'),
@@ -46,6 +48,7 @@ urlpatterns = [
     re_path(r'^api/auth/refresh/?$', RefreshView.as_view(), name='token_refresh'),
     re_path(r'^api/auth/logout/?$', LogoutView.as_view(), name='auth_logout'),
     re_path(r'^api/auth/me/?$', MeView.as_view(), name='auth_me'),
+    re_path(r'^api/auth/password/?$', PasswordChangeView.as_view(), name='api_password_change'),
 
     # Phase 4: Movie APIs (Spring-compatible + /api/ aliases)
     re_path(r'^movies(?:/|$)', include(('apps.movies.urls', 'movies'), namespace='movies')),

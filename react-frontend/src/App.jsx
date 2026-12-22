@@ -8,6 +8,7 @@ import MoviesView from "./pages/MoviesView/MoviesView.jsx";
 import ServerWakeNotice from "./components/Common/ServerWakeNotice.jsx";
 import SiteCredits from "./components/Common/SiteCredits.jsx";
 import NavBar from "./components/NavBar/NavBar.jsx";
+import ProfileView from "./pages/ProfileView/ProfileView.jsx";
 import WatchlistView from "./pages/WatchlistView/WatchlistView.jsx";
 import { extractApiErrorMessage, registerAuthHandlers } from "./services/apiConfig";
 import {
@@ -215,7 +216,7 @@ function AppContent() {
 
   return (
     <>
-      {!isAuthPage && <NavBar token={token} onLogout={handleLogout} email={email} role={role} />}
+      {!isAuthPage && <NavBar token={token} onLogout={handleLogout} role={role} />}
 
       <Routes>
         <Route
@@ -284,6 +285,14 @@ function AppContent() {
           element={
             <ProtectedRoute token={token}>
               <FriendsActivity userId={userId} />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/profile"
+          element={
+            <ProtectedRoute token={token}>
+              <ProfileView />
             </ProtectedRoute>
           }
         />

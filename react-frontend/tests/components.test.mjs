@@ -70,6 +70,30 @@ test("A4: posters and trailers are shown only for the exact film and year", asyn
   assert.deepEqual(meta, { posterUrl: null, backdropUrl: null, overview: null, embedTrailerUrl: null });
 });
 
+test("films without a poster get a title card with their name as people write it", async () => {
+  const { displayTitle, displayTitleWithYear } = await vite.ssrLoadModule("/src/services/displayHelpers.js");
+  for (const [stored, shown] of [
+    ["Matrix, The (1999)", "The Matrix"],
+    ["Bug's Life, A (1998)", "A Bug's Life"],
+    ["City of Lost Children, The (Cité des enfants perdus, La) (1995)", "The City of Lost Children (Cité des enfants perdus, La)"],
+    ["Good, The Bad and The Ugly, The (1966)", "The Good, The Bad and The Ugly"],
+    ["Go (1999)", "Go"],
+    ["1984 (1984)", "1984"],
+  ]) {
+    assert.equal(displayTitle(stored), shown);
+  }
+  assert.equal(displayTitleWithYear("Matrix, The (1999)"), "The Matrix (1999)");
+
+  const card = (movie) => render("/src/components/Common/MovieCard.jsx", { movie, onOpen() {} });
+  const heat = await card({ movieId: 6, title: "Heat (1995)", releaseYear: 1995, genre: "Crime", averageRating: 0 });
+  assert.doesNotMatch(heat, /<img/);
+  assert.equal(heat.match(/>Heat</g).length, 1);
+  assert.match(heat, /Not rated/);
+  const matrix = await card({ movieId: 2, title: "Matrix, The (1999)", releaseYear: 1999, genre: "Action" });
+  assert.match(matrix, /<img/);
+  assert.match(matrix, />The Matrix</);
+});
+
 test("A4: a TMDB search result is used only when title and year both match", async () => {
   const { pickTmdbMatch } = await vite.ssrLoadModule("/src/services/tmdbService.js");
   const results = [

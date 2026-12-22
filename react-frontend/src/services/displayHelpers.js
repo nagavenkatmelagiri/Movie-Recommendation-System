@@ -6,12 +6,32 @@ export function formatAverageRating(value) {
   return num.toFixed(1);
 }
 
-const STATUS_LABELS = {
+export const STATUS_LABELS = {
   PLAN_TO_WATCH: "Plan to Watch",
   WATCHING: "Watching",
   COMPLETED: "Completed",
   FAVORITE: "Favorite",
 };
+
+const YEAR_SUFFIX = /\s*\(\d{4}\)\s*$/;
+
+/** MovieLens titles as people write them: "Matrix, The (1999)" becomes "The Matrix". The year is shown separately. */
+export function displayTitle(title) {
+  return String(title || "Untitled")
+    .replace(YEAR_SUFFIX, "")
+    .trim()
+    .replace(/^([^(]+), (The|A|An|Les|La|Le|El|Il|Der|Die|Das)(?= \(|$)/, "$2 $1");
+}
+
+/** For places that show no year of their own. */
+export function displayTitleWithYear(title) {
+  return displayTitle(title) + (String(title || "").match(YEAR_SUFFIX)?.[0] || "");
+}
+
+export function splitGenres(movie) {
+  const genres = Array.isArray(movie?.genres) && movie.genres.length > 0 ? movie.genres : String(movie?.genre || "").split(/[|,]/);
+  return genres.map((genre) => String(genre).trim()).filter(Boolean);
+}
 
 /** Confirmation for quick add, which may have found the movie already saved. */
 export function formatQuickAddMessage(title, entry) {

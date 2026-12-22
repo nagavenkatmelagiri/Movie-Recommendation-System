@@ -11,11 +11,20 @@ import {
   unfollowUser,
 } from "../../services/socialService";
 import { getAllUserMessages, getChatState, markMessageRead, sendMessage, setReaction } from "../../services/chatService";
-import { formatQuickAddMessage } from "../../services/displayHelpers";
+import {
+  displayTitle,
+  displayTitleWithYear,
+  formatQuickAddMessage,
+  splitGenres,
+  STATUS_LABELS,
+} from "../../services/displayHelpers";
 import { buildContacts, getConversationWith, mergeMessages } from "../../services/inbox";
 import { startPolling } from "../../services/polling";
 import { getSharedMovie } from "../../services/sharedMovie";
+import Avatar from "../Common/Avatar";
+import Icon from "../Common/Icon";
 import LoadError from "../Common/LoadError";
+import Toast from "../Common/Toast";
 import MovieDetailModal from "../MovieDetailModal/MovieDetailModal";
 
 const POLL_INTERVAL_MS = 5000;
@@ -25,7 +34,7 @@ const POLL_ID_OVERLAP = 20;
 export default function FriendsActivity({ userId }) {
   const normalizedUserId = Number(userId) || 0;
 
-  // Active Main View or Drawer: "CHAT", "TRACK", "DISCOVER"
+  // "CHAT" or "DISCOVER"
   const [activeTab, setActiveTab] = useState("CHAT");
   const [friends, setFriends] = useState([]);
   const [selectedFriend, setSelectedFriend] = useState(null);
@@ -57,7 +66,7 @@ export default function FriendsActivity({ userId }) {
 
   const catalog = useMovieSearch({ q: movieSearchQuery.trim() }, { pageSize: 8, enabled: showMoviePicker });
 
-  const chatEndRef = useRef(null);
+  const feedRef = useRef(null);
   const latestMessageIdRef = useRef(0);
   // Counts the changes made here, so an older answer from the server cannot undo them on screen
   const chatStateChangesRef = useRef(0);
@@ -211,7 +220,8 @@ export default function FriendsActivity({ userId }) {
   };
 
   useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    const feed = feedRef.current;
+    if (feed) feed.scrollTop = feed.scrollHeight;
   }, [selectedFriend?.userId, lastMessageId]);
 
   // 3. Send Message / Attach Movie / Share List
@@ -224,7 +234,7 @@ export default function FriendsActivity({ userId }) {
     try {
       const sent = await sendMessage({
         receiverId: selectedFriend.userId,
-        message: text || `🎬 Check out ${selectedMovieToShare?.title}!`,
+        message: text || `Check out ${displayTitleWithYear(selectedMovieToShare.title)}!`,
         sharedMovieId: selectedMovieToShare?.movieId || null,
         sharedListType: null,
       });
@@ -242,7 +252,7 @@ export default function FriendsActivity({ userId }) {
     try {
       const sent = await sendMessage({
         receiverId: selectedFriend.userId,
-        message: `📑 Shared my curated MovieZone Watchlist with you!`,
+        message: "I shared my watchlist with you.",
         sharedListType: "WATCHLIST",
       });
       addMessages([sent]);
@@ -295,7 +305,7 @@ export default function FriendsActivity({ userId }) {
   const handleCopyMovieToMyWatchlist = async (movie) => {
     try {
       const entry = await quickAddWatchlist(normalizedUserId, movie.movieId);
-      showToast(formatQuickAddMessage(movie.title, entry));
+      showToast(formatQuickAddMessage(displayTitle(movie.title), entry));
     } catch (err) {
       showToast(extractApiErrorMessage(err, "Unable to save movie to Watchlist."));
     }
@@ -322,636 +332,455 @@ export default function FriendsActivity({ userId }) {
     friendWatchlistFilter === "ALL" ? true : (m.status || "PLAN_TO_WATCH") === friendWatchlistFilter
   );
 
-  return (
-    <div className="ig-social-wrapper">
-      {toastMessage && <div className="ig-floating-toast">{toastMessage}</div>}
+  const friendRatings = friendsActivity.filter((r) => !r?.user?.userId || r.user.userId === selectedFriend?.userId);
+  const showsMain = activeTab === "DISCOVER" || selectedFriend;
 
-      {/* Instagram Direct Window Frame */}
-      <div className="ig-direct-frame">
-        {/* ================= LEFT SIDEBAR (INBOX CONTACTS) ================= */}
-        <div className="ig-sidebar-inbox">
-          {/* User Account Bar */}
-          <div className="ig-account-bar">
-            <div className="ig-current-user">
-              <span className="ig-username-badge">moviezone_user_{normalizedUserId}</span>
-              <span className="ig-chevron-icon">▾</span>
-            </div>
-            <button
-              className="ig-compose-btn"
-              onClick={() => setActiveTab("DISCOVER")}
-              title="New Message / Find Friends"
-            >
-              ✍️
+  const retryRow = (message, onRetry) => (
+    <p className="notice notice-error" role="alert">
+      {message}{" "}
+      <button type="button" className="link-btn" onClick={onRetry}>
+        Try again
+      </button>
+    </p>
+  );
+
+  return (
+    <main className="page page-chat">
+      <h1 className="visually-hidden">Friends</h1>
+      <Toast message={toastMessage} />
+
+      <div className={`ig-frame ${showsMain ? "shows-main" : ""}`}>
+        <section className="ig-inbox" aria-label="Conversations">
+          <div className="ig-inbox-head">
+            <h2>Messages</h2>
+            <button type="button" className="btn btn-sm" onClick={() => setActiveTab("DISCOVER")}>
+              <Icon name="people" /> Find Users
             </button>
           </div>
-
-          {/* People you follow */}
-          <div className="ig-stories-strip">
-            <div className="ig-story-item active-user">
-              <div className="ig-story-ring-gradient">
-                <div className="ig-avatar-inner">👤</div>
-              </div>
-              <span className="ig-story-name">Your Note</span>
-            </div>
-            {friends.map((f) => (
-              <div
-                key={f.userId}
-                className="ig-story-item"
-                onClick={() => openChat(f)}
-              >
-                <div className="ig-story-ring-gradient">
-                  <div className="ig-avatar-inner">{f.name ? f.name.charAt(0).toUpperCase() : "👤"}</div>
-                </div>
-                <span className="ig-story-name">{f.name ? f.name.split(" ")[0] : `User #${f.userId}`}</span>
-              </div>
-            ))}
-          </div>
-
-          {/* Search Box */}
-          <div className="ig-search-box">
-            <span className="ig-search-icon">🔍</span>
-            <input
-              type="text"
-              placeholder="Search direct messages..."
-              value={searchContactText}
-              onChange={(e) => setSearchContactText(e.target.value)}
-            />
-            {searchContactText && <button onClick={() => setSearchContactText("")}>✕</button>}
-          </div>
-
-          {/* Messages / Direct Chats List */}
-          <div className="ig-threads-header">
-            <span>Messages</span>
-            <span className="ig-tab-link" onClick={() => setActiveTab("DISCOVER")}>
-              Find Users
-            </span>
-          </div>
-
-          <div className="ig-threads-list">
-            {messagesError && (
-              <div className="ig-empty-inbox" role="alert">
-                <p>{messagesError}</p>
-                <button className="ig-blue-link-btn" onClick={fetchNewMessages}>
-                  Try again
-                </button>
-              </div>
-            )}
-            {friendsError && (
-              <div className="ig-empty-inbox" role="alert">
-                <p>{friendsError}</p>
-                <button className="ig-blue-link-btn" onClick={fetchFriends}>
-                  Try again
-                </button>
-              </div>
-            )}
-            {filteredContacts.length === 0 ? (
-              !messagesError && !friendsError && <div className="ig-empty-inbox">
-                <p>No conversations found.</p>
-                <button className="ig-blue-link-btn" onClick={() => setActiveTab("DISCOVER")}>
-                  + Connect with friends
-                </button>
-              </div>
-            ) : (
-              filteredContacts.map((friend) => {
-                const isSelected = selectedFriend?.userId === friend.userId && activeTab === "CHAT";
-                return (
-                  <div
+          <input
+            type="search"
+            className="input"
+            aria-label="Search conversations"
+            placeholder="Search conversations"
+            value={searchContactText}
+            onChange={(e) => setSearchContactText(e.target.value)}
+          />
+          <div className="ig-threads">
+            {messagesError && retryRow(messagesError, fetchNewMessages)}
+            {friendsError && retryRow(friendsError, fetchFriends)}
+            {filteredContacts.length === 0
+              ? !messagesError &&
+                !friendsError && <p className="ig-empty">No conversations yet. Find someone to talk films with.</p>
+              : filteredContacts.map((friend) => (
+                  <button
                     key={friend.userId}
-                    className={`ig-thread-item ${isSelected ? "selected" : ""}`}
+                    type="button"
+                    className="ig-thread-item"
+                    aria-current={selectedFriend?.userId === friend.userId && activeTab === "CHAT" ? "true" : undefined}
                     onClick={() => openChat(friend)}
                   >
-                    <div className="ig-thread-avatar-wrap">
-                      <div className="ig-thread-avatar">
-                        {friend.name ? friend.name.charAt(0).toUpperCase() : "👤"}
-                      </div>
-                    </div>
-                    <div className="ig-thread-info">
-                      <div className="ig-thread-top">
-                        <span className="ig-thread-name">{friend.name || `User #${friend.userId}`}</span>
-                        {friend.unread > 0 && (
-                          <span className="ig-unread-badge" aria-label={`${friend.unread} unread messages`}>
-                            {friend.unread}
-                          </span>
-                        )}
-                      </div>
-                      <div className="ig-thread-snippet">
-                        <span>{friend.lastMessage?.message || "Tap to chat & share movies"}</span>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })
-            )}
-          </div>
-        </div>
-
-        {/* ================= RIGHT MAIN AREA (IG CHAT ROOM / TRACK / DISCOVERY) ================= */}
-        <div className="ig-main-chat-area">
-          {/* VIEW 1: DIRECT CHAT VIEW */}
-          {activeTab === "CHAT" && (
-            <div className="ig-chat-container">
-              {selectedFriend ? (
-                <>
-                  {/* IG Top Chat Header */}
-                  <div className="ig-chat-header">
-                    <div className="ig-chat-header-user">
-                      <div className="ig-header-avatar">
-                        {selectedFriend.name ? selectedFriend.name.charAt(0).toUpperCase() : "👤"}
-                      </div>
-                      <div className="ig-header-meta">
-                        <h4>{selectedFriend.name}</h4>
-                        <span className="ig-status-text">MovieZone member</span>
-                      </div>
-                    </div>
-
-                    <div className="ig-header-actions">
-                      <button
-                        className="ig-icon-action-btn"
-                        onClick={() => setShowMoviePicker(!showMoviePicker)}
-                        title="Share a movie"
-                      >
-                        🎬
-                      </button>
-                      <button
-                        className="ig-icon-action-btn"
-                        onClick={handleShareWatchlistToChat}
-                        title="Share your watchlist"
-                      >
-                        📋
-                      </button>
-                      <button
-                        className={`ig-pill-action-btn ${showRightDrawer ? "active" : ""}`}
-                        onClick={() => setShowRightDrawer(!showRightDrawer)}
-                        title="View Friend Track & Watchlist"
-                      >
-                        👁️ View Track
-                      </button>
-                      <button
-                        className="ig-icon-action-btn"
-                        onClick={() => setShowRightDrawer(!showRightDrawer)}
-                        title="Details"
-                      >
-                        ℹ️
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Body: Messages Feed + Optional Side Drawer */}
-                  <div className="ig-chat-body-split">
-                    <div className="ig-messages-feed">
-                      {/* IG Profile Intro in Chat Feed */}
-                      <div className="ig-profile-intro-banner">
-                        <div className="ig-intro-avatar">
-                          <div className="ig-story-ring-gradient-lg">
-                            <div className="ig-avatar-inner-lg">
-                              {selectedFriend.name ? selectedFriend.name.charAt(0).toUpperCase() : "👤"}
-                            </div>
-                          </div>
-                        </div>
-                        <h3>{selectedFriend.name}</h3>
-                        <p className="ig-intro-sub">
-                          @{selectedFriend.name?.toLowerCase().replace(/\s+/g, "_") || `user_${selectedFriend.userId}`} • MovieZone Cinema
-                        </p>
-                        <p className="ig-intro-bio">
-                          {friendWatchlistError || `${friendWatchlist.length} movies in watchlist`}
-                        </p>
-                        <div className="ig-intro-btn-row">
-                          <button
-                            className="ig-intro-profile-btn"
-                            onClick={() => setShowRightDrawer(true)}
-                          >
-                            👁️ View Movie Track & Watchlist
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* Chat Messages */}
-                      <div className="ig-bubbles-container">
-                        {messages.map((msg) => {
-                          const isMe = msg.senderId === normalizedUserId;
-                          const messageReactions = reactions.filter((r) => r.messageId === msg.id);
-                          const sharedMovie = getSharedMovie(msg);
-
-                          return (
-                            <div
-                              key={msg.id}
-                              className={`ig-message-row ${isMe ? "outgoing" : "incoming"}`}
-                            >
-                              {!isMe && (
-                                <div className="ig-msg-small-avatar">
-                                  {selectedFriend.name ? selectedFriend.name.charAt(0).toUpperCase() : "👤"}
-                                </div>
-                              )}
-
-                              <div className="ig-bubble-wrapper">
-                                <div className="ig-bubble">
-                                  <p className="ig-bubble-text">{msg.message}</p>
-
-                                  {/* Embedded Shared Movie Post Card (Instagram Reel / Post Style) */}
-                                  {msg.sharedMovieTitle && (
-                                    <div className="ig-shared-post-card">
-                                      <div className="ig-post-top-header">
-                                        <span className="ig-post-app-icon">🎬</span>
-                                        <span className="ig-post-author">Movie Shared via MovieZone</span>
-                                      </div>
-                                      <div className="ig-post-media-box">
-                                        <div className="ig-post-overlay-info">
-                                          <h4>{msg.sharedMovieTitle}</h4>
-                                          <span className="ig-post-genre-tag">
-                                            {msg.sharedMovieGenre || "Cinema"}
-                                          </span>
-                                        </div>
-                                      </div>
-                                      <div className="ig-post-action-bar">
-                                        <button
-                                          className="ig-post-btn-play"
-                                          disabled={!sharedMovie}
-                                          onClick={() => handleInspectSharedMovie(sharedMovie)}
-                                        >
-                                          🎬 View Movie
-                                        </button>
-                                        <button
-                                          className="ig-post-btn-save"
-                                          disabled={!sharedMovie}
-                                          onClick={() => handleCopyMovieToMyWatchlist(sharedMovie)}
-                                        >
-                                          🔖 Save to Watchlist
-                                        </button>
-                                      </div>
-                                      {!sharedMovie && <p>This movie is no longer in the catalog.</p>}
-                                    </div>
-                                  )}
-
-                                  {/* Embedded Shared Watchlist Card */}
-                                  {msg.sharedListType === "WATCHLIST" && (
-                                    <div className="ig-shared-collection-card">
-                                      <div className="ig-collection-icon">📑</div>
-                                      <div className="ig-collection-content">
-                                        <h5>Curated Watchlist Collection</h5>
-                                        <p>
-                                          {msg.id > withdrawnUpTo(msg.senderId, msg.receiverId)
-                                            ? "Browse full list of recommendations & saved titles"
-                                            : isMe
-                                            ? "You stopped sharing this watchlist."
-                                            : "This watchlist is no longer shared with you."}
-                                        </p>
-                                        {!isMe && msg.id > withdrawnFromMe && (
-                                          <button className="ig-btn-view-collection" onClick={openSharedWatchlist}>
-                                            🔍 Open Shared Watchlist
-                                          </button>
-                                        )}
-                                      </div>
-                                    </div>
-                                  )}
-
-                                  {messageReactions.length > 0 && (
-                                    <span className="ig-reaction-badge">
-                                      {messageReactions.map((r) => (
-                                        <span
-                                          key={r.userId}
-                                          title={r.userId === normalizedUserId ? "You" : selectedFriend.name}
-                                        >
-                                          {r.emoji}
-                                        </span>
-                                      ))}
-                                    </span>
-                                  )}
-                                </div>
-
-                                {/* Hover Emoji Reaction Toolbar */}
-                                <div className="ig-reaction-toolbar">
-                                  {["❤️", "🔥", "🍿", "👏", "😂"].map((emoji) => (
-                                    <button
-                                      key={emoji}
-                                      type="button"
-                                      className="ig-reaction-emoji"
-                                      aria-label={`React with ${emoji}`}
-                                      aria-pressed={messageReactions.some(
-                                        (r) => r.userId === normalizedUserId && r.emoji === emoji
-                                      )}
-                                      onClick={() => handleReaction(msg.id, emoji)}
-                                    >
-                                      {emoji}
-                                    </button>
-                                  ))}
-                                </div>
-
-                                <span className="ig-msg-timestamp">
-                                  {msg.createdAt
-                                    ? new Date(msg.createdAt).toLocaleTimeString([], {
-                                        hour: "2-digit",
-                                        minute: "2-digit",
-                                      })
-                                    : "Just now"}
-                                  {isMe && " • Sent"}
-                                </span>
-                              </div>
-                            </div>
-                          );
-                        })}
-                        <div ref={chatEndRef} />
-                      </div>
-                    </div>
-
-                    {/* Collapsible Instagram Details & Friend Track Drawer */}
-                    {showRightDrawer && (
-                      <div className="ig-details-sidebar">
-                        <div className="ig-drawer-header">
-                          <h4>Details & Friend Track</h4>
-                          <button onClick={() => setShowRightDrawer(false)}>✕</button>
-                        </div>
-
-                        <div className="ig-drawer-user-hero">
-                          <div className="ig-drawer-avatar">
-                            {selectedFriend.name ? selectedFriend.name.charAt(0).toUpperCase() : "👤"}
-                          </div>
-                          <h3>{selectedFriend.name}</h3>
-                          <button
-                            className={isFollowingSelected ? "ig-danger-pill-btn" : "ig-btn-follow"}
-                            onClick={() => handleToggleFollow(selectedFriend)}
-                          >
-                            {isFollowingSelected ? "Unfollow" : "Follow"}
-                          </button>
-                        </div>
-
-                        {/* Status Tabs */}
-                        <div className="ig-drawer-section">
-                          <h5>📋 {selectedFriend.name}'s Watchlist</h5>
-                          <div className="ig-status-pills-row">
-                            {["ALL", "PLAN_TO_WATCH", "WATCHING", "COMPLETED", "FAVORITE"].map((tab) => (
-                              <button
-                                key={tab}
-                                className={`ig-status-filter-pill ${
-                                  friendWatchlistFilter === tab ? "active" : ""
-                                }`}
-                                onClick={() => setFriendWatchlistFilter(tab)}
-                              >
-                                {tab === "ALL"
-                                  ? "All"
-                                  : tab === "PLAN_TO_WATCH"
-                                  ? "📌 Plan"
-                                  : tab === "WATCHING"
-                                  ? "🍿 Watching"
-                                  : tab === "COMPLETED"
-                                  ? "✅ Done"
-                                  : "❤️ Fav"}
-                              </button>
-                            ))}
-                          </div>
-
-                          <div className="ig-drawer-movies-list">
-                            {filteredFriendWatchlist.length === 0 ? (
-                              <p className="ig-empty-drawer-note">
-                                {friendWatchlistError || "No movies in this list."}{" "}
-                                {friendWatchlistError && (
-                                  <button
-                                    className="ig-blue-link-btn"
-                                    onClick={() => fetchFriendWatchlist(selectedFriend.userId)}
-                                  >
-                                    Try again
-                                  </button>
-                                )}
-                              </p>
-                            ) : (
-                              filteredFriendWatchlist.map((m) => (
-                                <div key={m.movieId} className="ig-drawer-movie-item">
-                                  <div className="ig-drawer-movie-info">
-                                    <strong>{m.title}</strong>
-                                    <span>{m.genre || "Cinema"}</span>
-                                  </div>
-                                  <div className="ig-drawer-movie-actions">
-                                    <button
-                                      className="ig-btn-sm-trailer"
-                                      onClick={() => setInspectMovie(m)}
-                                    >
-                                      ▶
-                                    </button>
-                                    <button
-                                      className="ig-btn-sm-add"
-                                      onClick={() => handleCopyMovieToMyWatchlist(m)}
-                                      title="Add to my watchlist"
-                                    >
-                                      + Add
-                                    </button>
-                                  </div>
-                                </div>
-                              ))
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Friend's Recent Ratings */}
-                        <div className="ig-drawer-section">
-                          <h5>⭐ Recent Friend Ratings</h5>
-                          <div className="ig-drawer-movies-list">
-                            {activityError ? (
-                              <p className="ig-empty-drawer-note" role="alert">
-                                {activityError}{" "}
-                                <button className="ig-blue-link-btn" onClick={fetchFriendsActivity}>
-                                  Try again
-                                </button>
-                              </p>
-                            ) : friendsActivity.filter(
-                              (r) => !r?.user?.userId || r.user.userId === selectedFriend.userId
-                            ).length === 0 ? (
-                              <p className="ig-empty-drawer-note">No recent ratings from this friend yet.</p>
-                            ) : (
-                              friendsActivity
-                                .filter((r) => !r?.user?.userId || r.user.userId === selectedFriend.userId)
-                                .slice(0, 10)
-                                .map((r) => (
-                                  <div
-                                    key={r.ratingId || `${r.user?.userId}-${r.movie?.movieId}`}
-                                    className="ig-drawer-movie-item"
-                                  >
-                                    <div className="ig-drawer-movie-info">
-                                      <strong>{r.movie?.title || "Movie"}</strong>
-                                      <span>
-                                        {r.user?.name || selectedFriend.name} • ⭐ {r.score}/5
-                                      </span>
-                                      {r.reviewText && <em>"{r.reviewText}"</em>}
-                                    </div>
-                                    {r.movie && (
-                                      <div className="ig-drawer-movie-actions">
-                                        <button
-                                          className="ig-btn-sm-trailer"
-                                          onClick={() => setInspectMovie(r.movie)}
-                                          title="View movie details"
-                                        >
-                                          ▶
-                                        </button>
-                                      </div>
-                                    )}
-                                  </div>
-                                ))
-                            )}
-                          </div>
-                        </div>
-                      </div>
+                    <Avatar name={friend.name} />
+                    <span className="ig-thread-text">
+                      <strong>{friend.name || `User #${friend.userId}`}</strong>
+                      <span>{friend.lastMessage?.message || "No messages yet"}</span>
+                    </span>
+                    {friend.unread > 0 && (
+                      <span className="ig-unread-badge" role="img" aria-label={`${friend.unread} unread messages`}>
+                        {friend.unread}
+                      </span>
                     )}
-                  </div>
-
-                  {/* Movie Picker Drawer Popup */}
-                  {showMoviePicker && (
-                    <div className="ig-movie-picker-popup">
-                      <div className="ig-picker-head">
-                        <span>🎬 Attach Movie Recommendation</span>
-                        <button onClick={() => setShowMoviePicker(false)}>✕</button>
-                      </div>
-                      <input
-                        type="text"
-                        className="ig-picker-input"
-                        placeholder="Search movie title (e.g. Inception, Toy Story)..."
-                        value={movieSearchQuery}
-                        onChange={(e) => setMovieSearchQuery(e.target.value)}
-                      />
-                      <div className="ig-picker-list">
-                        {catalog.error && <LoadError message={catalog.error} onRetry={catalog.reload} />}
-                        {!catalog.error && !catalog.loading && catalog.movies.length === 0 && (
-                          <p className="ig-empty-drawer-note">No movies found.</p>
-                        )}
-                        {catalog.movies.map((m) => (
-                          <div
-                            key={m.movieId}
-                            className="ig-picker-item"
-                            onClick={() => {
-                              setSelectedMovieToShare(m);
-                              setShowMoviePicker(false);
-                            }}
-                          >
-                            <div>
-                              <strong>{m.title}</strong>
-                              <span>{m.genre || "Cinema"}</span>
-                            </div>
-                            <span className="ig-picker-attach-pill">Attach 📎</span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Selected Movie Chip preview above input */}
-                  {selectedMovieToShare && (
-                    <div className="ig-attached-chip">
-                      <span>🎬 Ready to share: <strong>{selectedMovieToShare.title}</strong></span>
-                      <button onClick={() => setSelectedMovieToShare(null)}>✕</button>
-                    </div>
-                  )}
-
-                  {/* Instagram DM Input Capsule Bar */}
-                  <form className="ig-bottom-input-bar" onSubmit={handleSendMessage}>
-                    <button
-                      type="button"
-                      className="ig-input-addon-btn"
-                      onClick={() => setShowMoviePicker(!showMoviePicker)}
-                      title="Attach Movie"
-                    >
-                      🎬
-                    </button>
-                    <button
-                      type="button"
-                      className="ig-input-addon-btn"
-                      onClick={handleShareWatchlistToChat}
-                      title="Share Watchlist"
-                    >
-                      📋
-                    </button>
-                    <input
-                      type="text"
-                      className="ig-dm-input-field"
-                      placeholder={`Message ${selectedFriend.name}...`}
-                      value={messageInput}
-                      onChange={(e) => setMessageInput(e.target.value)}
-                    />
-                    {messageInput.trim() || selectedMovieToShare ? (
-                      <button type="submit" className="ig-send-text-btn">
-                        Send
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className="ig-input-addon-btn"
-                        onClick={() => setMessageInput("🍿 Check this out!")}
-                      >
-                        ❤️
-                      </button>
-                    )}
-                  </form>
-                </>
-              ) : (
-                <div className="ig-no-chat-selected">
-                  <div className="ig-large-dm-icon">💬</div>
-                  <h3>Your Direct Messages</h3>
-                  <p>Send movie recommendations, chat about films, and share watchlists with friends.</p>
-                  <button className="ig-primary-btn" onClick={() => setActiveTab("DISCOVER")}>
-                    Send Message
                   </button>
-                </div>
-              )}
+                ))}
+          </div>
+        </section>
+
+        <section className="ig-main" aria-label={activeTab === "DISCOVER" ? "Find users" : "Conversation"}>
+          {activeTab === "CHAT" && !selectedFriend && (
+            <div className="ig-nothing-open">
+              <h2>Talk films</h2>
+              <p>Choose a conversation, or find someone new to share films and watchlists with.</p>
             </div>
           )}
 
-          {/* VIEW 2: DISCOVER & FIND FRIENDS */}
-          {activeTab === "DISCOVER" && (
-            <div className="ig-discover-container">
-              <div className="ig-discover-header">
-                <h3>🔍 Discover & Message Friends</h3>
-                <p>Connect with other movie enthusiasts on MovieZone to share recommendations.</p>
-              </div>
+          {activeTab === "CHAT" && selectedFriend && (
+            <>
+              <header className="ig-chat-header">
+                <button
+                  type="button"
+                  className="btn btn-icon ig-back"
+                  aria-label="Back to conversations"
+                  onClick={() => setSelectedFriend(null)}
+                >
+                  <Icon name="back" />
+                </button>
+                <Avatar name={selectedFriend.name} />
+                <div className="ig-chat-with">
+                  <h2>{selectedFriend.name}</h2>
+                  <p className="ig-intro-bio">
+                    {friendWatchlistError ||
+                      `${friendWatchlist.length} ${friendWatchlist.length === 1 ? "movie" : "movies"} in watchlist`}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  aria-expanded={showRightDrawer}
+                  onClick={() => setShowRightDrawer(!showRightDrawer)}
+                >
+                  Details
+                </button>
+              </header>
 
-              <div className="ig-users-grid">
-                {usersError ? (
-                  <LoadError message={usersError} onRetry={fetchAllUsers} />
-                ) : allUsers.length === 0 ? (
-                  <div className="ig-empty-inbox">
-                    <p>No other registered users found yet.</p>
-                  </div>
-                ) : (
-                  allUsers.map((userItem) => {
-                    const isFollowed = friends.some((f) => f.userId === userItem.userId);
+              <div className="ig-chat-body">
+                <div className="ig-feed" ref={feedRef}>
+                  {messages.length === 0 && <p className="ig-empty">No messages yet. Say hello, or share a film.</p>}
+                  {messages.map((msg) => {
+                    const isMe = msg.senderId === normalizedUserId;
+                    const messageReactions = reactions.filter((r) => r.messageId === msg.id);
+                    const sharedMovie = getSharedMovie(msg);
                     return (
-                      <div key={userItem.userId} className="ig-user-card">
-                        <div className="ig-user-card-avatar">
-                          {userItem.name ? userItem.name.charAt(0).toUpperCase() : "👤"}
-                        </div>
-                        <h4>{userItem.name}</h4>
-                        <span className="ig-user-card-handle">
-                          @{userItem.name?.toLowerCase().replace(/\s+/g, "_") || `user_${userItem.userId}`}
-                        </span>
+                      <div key={msg.id} className={`ig-message-row ${isMe ? "outgoing" : "incoming"}`}>
+                        <div className="ig-bubble-wrapper">
+                          <div className="ig-bubble">
+                            <p>{msg.message}</p>
 
-                        <div className="ig-user-card-actions">
-                          <button
-                            className={isFollowed ? "ig-btn-following" : "ig-btn-follow"}
-                            onClick={() => handleToggleFollow(userItem)}
-                          >
-                            {isFollowed ? "Following" : "Follow"}
-                          </button>
-                          <button
-                            className="ig-btn-direct-message"
-                            onClick={() => openChat(userItem)}
-                          >
-                            Message
-                          </button>
+                            {msg.sharedMovieTitle && (
+                              <div className="ig-attachment">
+                                <strong>{displayTitleWithYear(msg.sharedMovieTitle)}</strong>
+                                <span className="muted">{splitGenres({ genre: msg.sharedMovieGenre }).join(", ")}</span>
+                                {sharedMovie ? (
+                                  <div className="button-row">
+                                    <button
+                                      type="button"
+                                      className="btn btn-sm"
+                                      onClick={() => handleInspectSharedMovie(sharedMovie)}
+                                    >
+                                      View Movie
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="btn btn-sm"
+                                      onClick={() => handleCopyMovieToMyWatchlist(sharedMovie)}
+                                    >
+                                      Save to Watchlist
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <span>This movie is no longer in the catalog.</span>
+                                )}
+                              </div>
+                            )}
+
+                            {msg.sharedListType === "WATCHLIST" && (
+                              <div className="ig-attachment">
+                                <strong>Shared watchlist</strong>
+                                {msg.id <= withdrawnUpTo(msg.senderId, msg.receiverId) && (
+                                  <span>
+                                    {isMe
+                                      ? "You stopped sharing this watchlist."
+                                      : "This watchlist is no longer shared with you."}
+                                  </span>
+                                )}
+                                {!isMe && msg.id > withdrawnFromMe && (
+                                  <button type="button" className="btn btn-sm" onClick={openSharedWatchlist}>
+                                    Open Shared Watchlist
+                                  </button>
+                                )}
+                              </div>
+                            )}
+
+                            {messageReactions.length > 0 && (
+                              <span className="ig-reaction-badge">
+                                {messageReactions.map((r) => (
+                                  <span key={r.userId} title={r.userId === normalizedUserId ? "You" : selectedFriend.name}>
+                                    {r.emoji}
+                                  </span>
+                                ))}
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="ig-message-foot">
+                            <time>
+                              {msg.createdAt
+                                ? new Date(msg.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+                                : "Just now"}
+                            </time>
+                            <div className="ig-reactions" role="group" aria-label="React">
+                              {["❤️", "🔥", "🍿", "👏", "😂"].map((emoji) => (
+                                <button
+                                  key={emoji}
+                                  type="button"
+                                  aria-label={`React with ${emoji}`}
+                                  aria-pressed={messageReactions.some(
+                                    (r) => r.userId === normalizedUserId && r.emoji === emoji
+                                  )}
+                                  onClick={() => handleReaction(msg.id, emoji)}
+                                >
+                                  {emoji}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
                         </div>
                       </div>
                     );
-                  })
+                  })}
+                </div>
+
+                {showRightDrawer && (
+                  <aside className="ig-details-sidebar" aria-label={`About ${selectedFriend.name}`}>
+                    <div className="ig-details-head">
+                      <h3>{selectedFriend.name}</h3>
+                      <button
+                        type="button"
+                        className="btn btn-icon"
+                        aria-label="Close details"
+                        onClick={() => setShowRightDrawer(false)}
+                      >
+                        <Icon name="close" />
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${isFollowingSelected ? "" : "btn-primary"}`}
+                      onClick={() => handleToggleFollow(selectedFriend)}
+                    >
+                      {isFollowingSelected ? "Unfollow" : "Follow"}
+                    </button>
+
+                    <h4>Watchlist</h4>
+                    {friendWatchlistError ? (
+                      <p>
+                        {friendWatchlistError}{" "}
+                        <button
+                          type="button"
+                          className="link-btn"
+                          onClick={() => fetchFriendWatchlist(selectedFriend.userId)}
+                        >
+                          Try again
+                        </button>
+                      </p>
+                    ) : (
+                      <>
+                        <select
+                          className="input"
+                          aria-label="Watchlist status"
+                          value={friendWatchlistFilter}
+                          onChange={(e) => setFriendWatchlistFilter(e.target.value)}
+                        >
+                          <option value="ALL">All</option>
+                          {Object.entries(STATUS_LABELS).map(([status, label]) => (
+                            <option key={status} value={status}>
+                              {label}
+                            </option>
+                          ))}
+                        </select>
+                        {filteredFriendWatchlist.length === 0 && <p className="muted">No movies in this list.</p>}
+                        <ul className="film-list">
+                          {filteredFriendWatchlist.map((m) => (
+                            <li key={m.movieId}>
+                              <button type="button" className="film-list-open" onClick={() => setInspectMovie(m)}>
+                                <strong>{displayTitleWithYear(m.title)}</strong>
+                                <span>{splitGenres(m).join(", ")}</span>
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-icon"
+                                aria-label={`Add ${displayTitle(m.title)} to my watchlist`}
+                                title="Add to my watchlist"
+                                onClick={() => handleCopyMovieToMyWatchlist(m)}
+                              >
+                                <Icon name="plus" />
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      </>
+                    )}
+
+                    <h4>Recent Friend Ratings</h4>
+                    {activityError ? (
+                      retryRow(activityError, fetchFriendsActivity)
+                    ) : friendRatings.length === 0 ? (
+                      <p className="muted">No recent ratings from this friend yet.</p>
+                    ) : (
+                      <ul className="film-list">
+                        {friendRatings.slice(0, 10).map((r) => (
+                          <li key={r.ratingId || `${r.user?.userId}-${r.movie?.movieId}`}>
+                            <button
+                              type="button"
+                              className="film-list-open"
+                              disabled={!r.movie}
+                              onClick={() => setInspectMovie(r.movie)}
+                            >
+                              <strong>{displayTitleWithYear(r.movie?.title)}</strong>
+                              <span className="rating">★ {r.score} / 5</span>
+                              {r.reviewText && <span>{r.reviewText}</span>}
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </aside>
                 )}
               </div>
+
+              {showMoviePicker && (
+                <div className="ig-picker">
+                  <div className="ig-details-head">
+                    <h3>Share a movie</h3>
+                    <button
+                      type="button"
+                      className="btn btn-icon"
+                      aria-label="Close film search"
+                      onClick={() => setShowMoviePicker(false)}
+                    >
+                      <Icon name="close" />
+                    </button>
+                  </div>
+                  <input
+                    type="search"
+                    className="input ig-picker-input"
+                    aria-label="Search for a movie to share"
+                    placeholder="Search by title"
+                    value={movieSearchQuery}
+                    onChange={(e) => setMovieSearchQuery(e.target.value)}
+                  />
+                  <div className="ig-picker-list">
+                    {catalog.error && <LoadError message={catalog.error} onRetry={catalog.reload} />}
+                    {!catalog.error && !catalog.loading && catalog.movies.length === 0 && (
+                      <p className="muted">No movies found.</p>
+                    )}
+                    {catalog.movies.map((m) => (
+                      <button
+                        key={m.movieId}
+                        type="button"
+                        className="film-list-open ig-picker-item"
+                        onClick={() => {
+                          setSelectedMovieToShare(m);
+                          setShowMoviePicker(false);
+                        }}
+                      >
+                        <strong>{displayTitleWithYear(m.title)}</strong>
+                        <span>{splitGenres(m).join(", ")}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {selectedMovieToShare && (
+                <div className="ig-attached">
+                  <span>
+                    Sharing <strong>{displayTitleWithYear(selectedMovieToShare.title)}</strong>
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-icon"
+                    aria-label="Do not share this movie"
+                    onClick={() => setSelectedMovieToShare(null)}
+                  >
+                    <Icon name="close" />
+                  </button>
+                </div>
+              )}
+
+              <form className="ig-composer" onSubmit={handleSendMessage}>
+                <button
+                  type="button"
+                  className="btn btn-icon"
+                  aria-label="Share a movie"
+                  title="Share a movie"
+                  aria-expanded={showMoviePicker}
+                  onClick={() => setShowMoviePicker(!showMoviePicker)}
+                >
+                  <Icon name="film" />
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-icon"
+                  aria-label="Share your watchlist"
+                  title="Share your watchlist"
+                  onClick={handleShareWatchlistToChat}
+                >
+                  <Icon name="list" />
+                </button>
+                <input
+                  type="text"
+                  className="input ig-dm-input-field"
+                  aria-label={`Message ${selectedFriend.name}`}
+                  placeholder="Write a message"
+                  value={messageInput}
+                  onChange={(e) => setMessageInput(e.target.value)}
+                />
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={!messageInput.trim() && !selectedMovieToShare}
+                >
+                  Send
+                </button>
+              </form>
+            </>
+          )}
+
+          {activeTab === "DISCOVER" && (
+            <div className="ig-discover">
+              <header className="ig-chat-header">
+                <button
+                  type="button"
+                  className="btn btn-icon ig-back"
+                  aria-label="Back to conversations"
+                  onClick={() => {
+                    setSelectedFriend(null);
+                    setActiveTab("CHAT");
+                  }}
+                >
+                  <Icon name="back" />
+                </button>
+                <h2>Find people</h2>
+              </header>
+              {usersError ? (
+                <LoadError message={usersError} onRetry={fetchAllUsers} />
+              ) : allUsers.length === 0 ? (
+                <p className="ig-empty">Nobody else has joined yet.</p>
+              ) : (
+                <ul className="ig-people">
+                  {allUsers.map((person) => {
+                    const isFollowed = friends.some((f) => f.userId === person.userId);
+                    return (
+                      <li key={person.userId} className="ig-user-card">
+                        <Avatar name={person.name} />
+                        <strong>{person.name}</strong>
+                        <button
+                          type="button"
+                          className={`btn btn-sm ${isFollowed ? "" : "btn-primary"}`}
+                          onClick={() => handleToggleFollow(person)}
+                        >
+                          {isFollowed ? "Following" : "Follow"}
+                        </button>
+                        <button type="button" className="btn btn-sm" onClick={() => openChat(person)}>
+                          Message
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
             </div>
           )}
-        </div>
+        </section>
       </div>
 
-      {/* Embedded Movie Detail Modal for Trailers & Ratings */}
       {inspectMovie && (
         <MovieDetailModal
           movie={inspectMovie}
           onClose={() => setInspectMovie(null)}
           userId={normalizedUserId}
-          onWatchlistAdded={() => showToast(`Saved "${inspectMovie.title}" to your Watchlist!`)}
+          onWatchlistAdded={() => showToast(`Saved "${displayTitle(inspectMovie.title)}" to your Watchlist!`)}
         />
       )}
-    </div>
+    </main>
   );
 }

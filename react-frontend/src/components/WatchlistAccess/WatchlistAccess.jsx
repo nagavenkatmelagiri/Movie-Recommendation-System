@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { extractApiErrorMessage } from "../../services/apiConfig";
 import { getWatchlistViewers, stopSharingWatchlist } from "../../services/watchlistService";
+import Icon from "../Common/Icon";
 import LoadError from "../Common/LoadError";
 
 /** Shows the owner who can see their watchlist, and lets them stop sharing it with someone. */
@@ -41,16 +42,16 @@ export default function WatchlistAccess() {
 
   return (
     <section className="watchlist-access">
-      <button type="button" className="secondary-glass-btn" aria-expanded={open} onClick={toggle}>
-        👁️ Who can see my watchlist?
+      <button type="button" className="btn" aria-expanded={open} onClick={toggle}>
+        <Icon name="eye" /> Who can see my watchlist?
       </button>
       {open && (
-        <div className="watchlist-access-panel glass-card">
+        <div className="watchlist-access-panel">
           <p>
             Your followers and the people you share it with in a chat can see your watchlist, but never your private
             notes. Site admins can see it too.
           </p>
-          <p role="status">{notice}</p>
+          <p role="status" className="accent">{notice}</p>
           {loadError ? (
             <LoadError message={loadError} onRetry={load} />
           ) : !viewers ? (
@@ -66,7 +67,7 @@ export default function WatchlistAccess() {
                     {[viewer.shared && "shared in chat", viewer.follows && "follows you"].filter(Boolean).join(", ")}
                   </span>
                   {viewer.shared && (
-                    <button type="button" className="danger-glass-btn btn-sm" onClick={() => stopSharing(viewer)}>
+                    <button type="button" className="btn btn-sm btn-danger" onClick={() => stopSharing(viewer)}>
                       Stop sharing
                     </button>
                   )}

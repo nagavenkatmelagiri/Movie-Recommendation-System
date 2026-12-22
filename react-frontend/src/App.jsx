@@ -61,10 +61,6 @@ function AppContent() {
   const navigate = useNavigate();
 
   const isAuthPage = location.pathname === "/auth";
-  const isDashboardPage = location.pathname === "/dashboard";
-  const isMoviesPage = location.pathname === "/movies";
-  const isWatchlistPage = location.pathname === "/watchlist";
-  const isFriendsPage = location.pathname === "/friends";
 
   const showNotification = (message, type = "success") => {
     setNotification({
@@ -210,100 +206,87 @@ function AppContent() {
   };
 
   return (
-    <div
-      className={
-        isAuthPage
-          ? "auth-shell"
-          : isDashboardPage
-          ? "app-shell dashboard-shell"
-          : isMoviesPage || isWatchlistPage || isFriendsPage
-          ? "app-shell movies-shell"
-          : "app-shell"
-      }
-    >
-      <div className="app-wrapper">
-        {!isAuthPage && <NavBar token={token} onLogout={handleLogout} email={email} role={role} />}
+    <>
+      {!isAuthPage && <NavBar token={token} onLogout={handleLogout} email={email} role={role} />}
 
-        <Routes>
-          <Route
-            path="/auth"
-            element={
-              token ? (
-                <Navigate to={role === "ADMIN" ? "/admin" : "/dashboard"} replace />
-              ) : (
-                <AuthView
-                  token={token}
-                  authMode={authMode}
-                  setAuthMode={setAuthMode}
-                  name={name}
-                  setName={setName}
-                  email={email}
-                  setEmail={setEmail}
-                  password={password}
-                  setPassword={setPassword}
-                  authMessage={authMessage}
-                  authLoading={authLoading}
-                  handleAuth={handleAuth}
-                />
-              )
-            }
-          />
-          <Route
-            path="/dashboard"
-            element={
-              <ProtectedRoute token={token}>
-                <DashboardView
-                  userId={userId}
-                  onWatchlistAdded={handleWatchlistAdded}
-                />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/movies"
-            element={
-              <ProtectedRoute token={token}>
-                <MoviesView
-                  userId={userId}
-                  onWatchlistAdded={handleWatchlistAdded}
-                />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/watchlist"
-            element={
-              <ProtectedRoute token={token}>
-                <WatchlistView
-                  userId={userId}
-                  watchlistVersion={watchlistVersion}
-                  notification={notification}
-                  onWatchlistRemoved={handleWatchlistRemoved}
-                  onWatchlistAdded={handleWatchlistAdded}
-                />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/friends"
-            element={
-              <ProtectedRoute token={token}>
-                <FriendsActivity userId={userId} />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/admin"
-            element={
-              <AdminRoute token={token} role={role}>
-                <AdminView />
-              </AdminRoute>
-            }
-          />
-          <Route path="*" element={<Navigate to={token ? "/dashboard" : "/auth"} replace />} />
-        </Routes>
-      </div>
-    </div>
+      <Routes>
+        <Route
+          path="/auth"
+          element={
+            token ? (
+              <Navigate to={role === "ADMIN" ? "/admin" : "/dashboard"} replace />
+            ) : (
+              <AuthView
+                authMode={authMode}
+                setAuthMode={setAuthMode}
+                name={name}
+                setName={setName}
+                email={email}
+                setEmail={setEmail}
+                password={password}
+                setPassword={setPassword}
+                authMessage={authMessage}
+                authLoading={authLoading}
+                handleAuth={handleAuth}
+              />
+            )
+          }
+        />
+        <Route
+          path="/dashboard"
+          element={
+            <ProtectedRoute token={token}>
+              <DashboardView
+                userId={userId}
+                onWatchlistAdded={handleWatchlistAdded}
+              />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/movies"
+          element={
+            <ProtectedRoute token={token}>
+              <MoviesView
+                userId={userId}
+                onWatchlistAdded={handleWatchlistAdded}
+              />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/watchlist"
+          element={
+            <ProtectedRoute token={token}>
+              <WatchlistView
+                userId={userId}
+                watchlistVersion={watchlistVersion}
+                notification={notification}
+                onWatchlistRemoved={handleWatchlistRemoved}
+                onWatchlistAdded={handleWatchlistAdded}
+              />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/friends"
+          element={
+            <ProtectedRoute token={token}>
+              <FriendsActivity userId={userId} />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/admin"
+          element={
+            <AdminRoute token={token} role={role}>
+              <AdminView />
+            </AdminRoute>
+          }
+        />
+        <Route path="*" element={<Navigate to={token ? "/dashboard" : "/auth"} replace />} />
+      </Routes>
+    </>
   );
 }
 

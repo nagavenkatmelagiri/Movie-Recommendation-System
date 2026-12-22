@@ -2,7 +2,7 @@ import { API, PASSWORD, createUser, expect, findMovie, signIn, test } from "./he
 
 const card = (page, title) => page.locator(".cinematic-poster-card", { hasText: title });
 const resultCount = (page, text) =>
-  page.locator(".catalog-results-header h3").getByText(new RegExp(`^${text}\\b`));
+  page.locator(".catalog-results-header", { hasText: new RegExp(`^${text}\\b`) });
 const dialog = (page) => page.locator(".cinematic-modal");
 const save = async (page) => {
   await dialog(page).getByRole("button", { name: /Save Changes/ }).click();
@@ -54,7 +54,9 @@ test("the security policy allows the hosts the site uses and blocks others", asy
     await new Promise((resolve) => setTimeout(resolve, 500));
     return found.sort();
   });
-  expect(blocked).toEqual(["data.example", "fonts.example", "frames.example", "scripts.example", "styles.example"]);
+  expect(blocked).toEqual([
+    "data.example", "fonts.example", "fonts.googleapis.com", "fonts.gstatic.com", "frames.example", "scripts.example", "styles.example",
+  ]);
 });
 
 test("browse the catalog by page, search and filters", async ({ page, request }) => {
@@ -78,9 +80,9 @@ test("browse the catalog by page, search and filters", async ({ page, request })
   await search.fill("The Matrix");
   await expect(resultCount(page, "1 movie")).toBeVisible();
   await expect(cards).toHaveCount(1);
-  await expect(card(page, "Matrix, The (1999)")).toBeVisible();
+  await expect(card(page, "The Matrix")).toBeVisible();
   await search.fill("a bug's life");
-  await expect(card(page, "Bug's Life, A (1998)")).toBeVisible();
+  await expect(card(page, "A Bug's Life")).toBeVisible();
   await search.fill("sci-fi");
   await expect(resultCount(page, "2 movies")).toBeVisible();
   await search.fill("no such film");
@@ -145,7 +147,7 @@ test("Quick Add keeps an existing watchlist entry, and entries can be removed", 
   await expect(page.getByText(`"${title}" is in your Watchlist (Favorite).`)).toBeVisible();
   await page.getByRole("link", { name: /My Watchlist/ }).click();
   const entry = page.locator(".watchlist-card", { hasText: title });
-  await expect(entry).toContainText("❤️ Favorite");
+  await expect(entry).toContainText("Favorite");
   await expect(entry).toContainText("Do not lose this");
   await entry.getByRole("button", { name: /Remove/ }).click();
   await expect(entry).toHaveCount(0);
@@ -166,7 +168,7 @@ test("follow someone and see their ratings", async ({ page, request }) => {
   await userCard.getByRole("button", { name: "Follow", exact: true }).click();
   await expect(userCard.getByRole("button", { name: "Following" })).toBeVisible();
   await userCard.getByRole("button", { name: "Message" }).click();
-  await page.getByRole("button", { name: "👁️ View Track" }).click();
+  await page.getByRole("button", { name: "Details" }).click();
   const drawer = page.locator(".ig-details-sidebar");
   await expect(drawer).toContainText("A classic");
   await expect(drawer).toContainText("Blade Runner");
@@ -202,10 +204,10 @@ test("chat with a stranger, see new messages, and open a shared watchlist", asyn
   // Alice shares a movie back; Bob's own page shows it
   await page.getByTitle("Share a movie").click();
   await page.locator(".ig-picker-input").fill("the matrix");
-  await page.locator(".ig-picker-item", { hasText: "Matrix, The" }).click();
+  await page.locator(".ig-picker-item", { hasText: "The Matrix" }).click();
   await page.locator(".ig-dm-input-field").fill("Try this one");
   await page.getByRole("button", { name: "Send", exact: true }).click();
-  await expect(page.locator(".ig-message-row.outgoing", { hasText: "Try this one" })).toContainText("Matrix, The (1999)");
+  await expect(page.locator(".ig-message-row.outgoing", { hasText: "Try this one" })).toContainText("The Matrix (1999)");
   const received = await bob.get(`/messages/user/${bob.userId}`);
   expect(received[0].sharedMovieTitle).toBe("Matrix, The (1999)");
 
@@ -317,7 +319,7 @@ test("recommendations and mood search come from the real service", async ({ page
   await signIn(page, user.email);
   const picks = page.locator(".dashboard-section", { hasText: "Top Picks For You" });
   await expect(picks.locator(".cinematic-poster-card")).toHaveCount(10);
-  await expect(picks.locator(".card-title", { hasText: "Matrix, The" })).toHaveCount(0);
+  await expect(picks.locator(".card-title", { hasText: "The Matrix" })).toHaveCount(0);
 
   await page.getByPlaceholder(/Fast-paced sci-fi/).fill("sci-fi");
   await page.getByRole("button", { name: /Find Movies/ }).click();
@@ -400,6 +402,31 @@ const sidewaysOverflow = (page) =>
     return wide.slice(0, 15).map((e) => `${e.tagName}.${e.className} ${Math.round(e.getBoundingClientRect().right)}`);
   });
 
+test("a film opens with the keyboard, and its window keeps the focus until it closes", async ({ page, request }) => {
+  const user = await createUser(request, "Tabber");
+  await signIn(page, user.email);
+  await page.goto("/movies");
+  const film = page.getByRole("button", { name: "Blade Runner" });
+  await film.press("Enter");
+  await expect(dialog(page)).toHaveAccessibleName("Blade Runner");
+  for (let i = 0; i < 20; i++) {
+    await page.keyboard.press("Tab");
+    expect(await page.evaluate(() => document.activeElement === document.body || !!document.activeElement.closest("dialog"))).toBe(true);
+  }
+  await page.keyboard.press("Escape");
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(film).toBeFocused();
+});
+
+test("an admin is asked before a movie is deleted", async ({ page, request }) => {
+  await signIn(page, "admin@e2e.test");
+  await page.getByRole("button", { name: /Movie Catalog Manager/ }).click();
+  await page.getByPlaceholder("Search catalog movies...").fill("Sample Film 119");
+  await page.getByRole("button", { name: /^Delete Sample Film 119/ }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+  expect(await findMovie(request, "Sample Film 119")).toBeTruthy();
+});
+
 test.describe("on a 375 px wide phone", () => {
   test.use({ viewport: { width: 375, height: 812 } });
 
@@ -424,10 +451,10 @@ test.describe("on a 375 px wide phone", () => {
     await page.goto("/movies");
     await page.locator(".cinematic-poster-card").first().click();
     await fits("movie details");
-    const close = await dialog(page).getByRole("button", { name: "✕" }).boundingBox();
+    const close = await dialog(page).getByRole("button", { name: "Close" }).boundingBox();
     const trailer = await dialog(page).locator(".trailer-play-btn").boundingBox();
     expect(trailer.x + trailer.width).toBeLessThanOrEqual(close.x);
-    await dialog(page).getByRole("button", { name: "✕" }).click();
+    await dialog(page).getByRole("button", { name: "Close" }).click();
     await fits("movies");
     await page.goto("/watchlist");
     await expect(page.locator(".watchlist-card")).toBeVisible();
@@ -444,6 +471,9 @@ test.describe("on a 375 px wide phone", () => {
     await page.getByRole("button", { name: /Open Shared Watchlist/ }).click();
     await expect(page.locator(".ig-details-sidebar")).toContainText("Matrix");
     await fits("shared watchlist");
+    // On a phone the conversation takes the place of the list
+    await expect(page.locator(".ig-thread-item")).toBeHidden();
+    await page.getByRole("button", { name: "Back to conversations" }).click();
     await page.getByText("Find Users").click();
     await fits("find users");
 

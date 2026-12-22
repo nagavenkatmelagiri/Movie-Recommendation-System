@@ -1,19 +1,15 @@
 import React, { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import LoadError from "../../components/Common/LoadError";
 import WatchlistAccess from "../../components/WatchlistAccess/WatchlistAccess";
+import MovieCard from "../../components/Common/MovieCard";
+import Toast from "../../components/Common/Toast";
 import MovieDetailModal from "../../components/MovieDetailModal/MovieDetailModal";
-import { getFallbackPoster, getVerifiedPosterUrl } from "../../services/tmdbService";
 import { extractApiErrorMessage } from "../../services/apiConfig";
-import { formatAverageRating } from "../../services/displayHelpers";
+import { STATUS_LABELS } from "../../services/displayHelpers";
 import { getWatchlist, removeFromWatchlist } from "../../services/watchlistService";
 
-const STATUS_TABS = [
-  { id: "ALL", label: "📋 All Watchlist", icon: "📑" },
-  { id: "PLAN_TO_WATCH", label: "📌 Plan to Watch", icon: "📌" },
-  { id: "WATCHING", label: "🍿 Watching", icon: "🍿" },
-  { id: "COMPLETED", label: "✅ Completed", icon: "✅" },
-  { id: "FAVORITE", label: "❤️ Favorites", icon: "❤️" },
-];
+const TABS = [["ALL", "All"], ...Object.entries(STATUS_LABELS)];
 
 export default function WatchlistView({
   userId,
@@ -37,7 +33,7 @@ export default function WatchlistView({
       setLoading(false);
       return;
     }
-    setLoading(true);
+    if (movies.length === 0) setLoading(true);
     setErrorMsg("");
     setLoadError("");
     getWatchlist(normalizedUserId)
@@ -91,123 +87,51 @@ export default function WatchlistView({
   }
 
   return (
-    <div className="watchlist-view-container">
-      {/* Header & Stats Banner */}
-      <div className="watchlist-header-panel">
-        <div className="watchlist-title-box">
-          <h2>🔖 My Watchlist</h2>
-          <WatchlistAccess />
-        </div>
+    <main className="page">
+      <Toast message={notification?.message} />
+      <h1 className="display page-title">My watchlist</h1>
+      <WatchlistAccess />
 
-        {/* Stats Row */}
-        <div className="watchlist-stats-grid">
-          <div className="stat-card">
-            <span className="stat-value">{counts.ALL}</span>
-            <span className="stat-label">Total Saved</span>
-          </div>
-          <div className="stat-card">
-            <span className="stat-value text-accent">{counts.PLAN_TO_WATCH}</span>
-            <span className="stat-label">Plan to Watch</span>
-          </div>
-          <div className="stat-card">
-            <span className="stat-value text-warning">{counts.WATCHING}</span>
-            <span className="stat-label">Watching</span>
-          </div>
-          <div className="stat-card">
-            <span className="stat-value text-success">{counts.COMPLETED}</span>
-            <span className="stat-label">Completed</span>
-          </div>
-          <div className="stat-card">
-            <span className="stat-value text-rose">{counts.FAVORITE}</span>
-            <span className="stat-label">Favorites</span>
-          </div>
-        </div>
-      </div>
-
-      {/* Tabs */}
-      <div className="watchlist-tabs-bar">
-        {STATUS_TABS.map((tab) => (
-          <button
-            key={tab.id}
-            className={`tab-btn ${activeTab === tab.id ? "active" : ""}`}
-            onClick={() => setActiveTab(tab.id)}
-          >
-            {tab.label} <span className="tab-count-badge">{counts[tab.id]}</span>
+      <div className="tabs watchlist-tabs" role="group" aria-label="Status">
+        {TABS.map(([id, label]) => (
+          <button key={id} type="button" className="tab" aria-pressed={activeTab === id} onClick={() => setActiveTab(id)}>
+            {label} <span className="tab-count">{counts[id]}</span>
           </button>
         ))}
       </div>
 
-      {/* Movie Grid */}
-      {errorMsg && <div className="auth-alert-message">{errorMsg}</div>}
+      {errorMsg && (
+        <p className="notice notice-error" role="alert">
+          {errorMsg}
+        </p>
+      )}
       {loading ? (
-        <div className="loading-spinner-box">
-          <p>Loading your watchlist...</p>
-        </div>
+        <p className="notice">Loading your watchlist...</p>
       ) : loadError ? (
         <LoadError message={loadError} onRetry={fetchWatchlist} />
       ) : filteredList.length > 0 ? (
-        <div className="watchlist-movie-grid">
-          {filteredList.map((movie) => {
-            const fallback = getFallbackPoster(movie.title, movie.genres || movie.genre, movie.movieId);
-            const posterUrl = movie.posterUrl || getVerifiedPosterUrl(movie.title, movie.releaseYear);
-            const statusLabel =
-              movie.status === "WATCHING"
-                ? "🍿 Watching"
-                : movie.status === "COMPLETED"
-                ? "✅ Completed"
-                : movie.status === "FAVORITE"
-                ? "❤️ Favorite"
-                : "📌 Plan to Watch";
-
-            return (
-              <div key={movie.movieId} className="watchlist-card glass-card">
-                <div
-                  className="card-media-box"
-                  style={{
-                    backgroundImage: posterUrl
-                      ? `linear-gradient(to bottom, rgba(11,15,25,0.1), rgba(11,15,25,0.7)), url(${posterUrl})`
-                      : fallback.gradient,
-                  }}
-                >
-                  <div className="status-badge-overlay">{statusLabel}</div>
-                  {!posterUrl && (
-                    <div className="fallback-card-content">
-                      <span className="card-genre-tag">{fallback.genreTag}</span>
-                      <h4 className="card-fallback-title">{fallback.title}</h4>
-                    </div>
-                  )}
-                </div>
-
-                <div className="watchlist-card-body">
-                  <h4 className="card-title">{movie.title}</h4>
-                  <p className="card-genre">{movie.genre || "Cinema"}</p>
-                  <div className="card-meta-row">
-                    <span>⭐ {formatAverageRating(movie.averageRating)}</span>
-                    <span>📅 {movie.releaseYear || "N/A"}</span>
-                  </div>
-
-                  {movie.notes && <p className="user-note-quote">"{movie.notes}"</p>}
-
-                  <div className="watchlist-card-actions">
-                    <button className="secondary-glass-btn btn-sm" onClick={() => setSelectedMovie(movie)}>
-                      ✏️ Edit Status
-                    </button>
-                    <button className="danger-glass-btn btn-sm" onClick={() => handleRemove(movie)}>
-                      🗑️ Remove
-                    </button>
-                  </div>
-                </div>
+        <div className="movie-grid">
+          {filteredList.map((movie) => (
+            <MovieCard key={movie.movieId} movie={movie} className="watchlist-card" onOpen={setSelectedMovie}>
+              <p className="card-status">{STATUS_LABELS[movie.status] || STATUS_LABELS.PLAN_TO_WATCH}</p>
+              {movie.notes && <p className="card-note">{movie.notes}</p>}
+              <div className="card-actions">
+                <button type="button" className="btn btn-sm" onClick={() => setSelectedMovie(movie)}>
+                  Edit
+                </button>
+                <button type="button" className="btn btn-sm btn-quiet" onClick={() => handleRemove(movie)}>
+                  Remove
+                </button>
               </div>
-            );
-          })}
+            </MovieCard>
+          ))}
         </div>
       ) : (
-        <div className="empty-state-box">
-          <p>No movies in this list yet. Explore the catalog or search for movies to add!</p>
-        </div>
+        <p className="notice">
+          No movies in this list yet. <Link to="/movies">Explore the catalog</Link> to add some.
+        </p>
       )}
 
-      {/* Movie Detail Modal for Editing Status/Notes */}
       {selectedMovie && (
         <MovieDetailModal
           movie={selectedMovie}
@@ -219,9 +143,10 @@ export default function WatchlistView({
               prev.map((m) => (m.movieId === updated.movieId ? { ...m, ...updated } : m))
             );
             setSelectedMovie(null);
+            onWatchlistAdded?.(updated);
           }}
         />
       )}
-    </div>
+    </main>
   );
 }

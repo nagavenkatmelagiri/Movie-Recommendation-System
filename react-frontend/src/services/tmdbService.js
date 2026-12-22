@@ -1,17 +1,7 @@
-// TMDB API Poster & YouTube Trailer Service with caching & fallback generator
+// Posters and trailers from TMDB, or from the short lists below
 
 const TMDB_API_KEY = import.meta.env.VITE_TMDB_API_KEY || "";
 const CACHE_KEY_PREFIX = "tmdb_poster_v15_";
-
-// Poster fallback gradient themes based on genres/movie ID
-const GRADIENTS = [
-  "linear-gradient(135deg, #1e1b4b 0%, #311b92 50%, #4c1d95 100%)", // Deep Violet
-  "linear-gradient(135deg, #0f172a 0%, #1e3a8a 50%, #3b82f6 100%)", // Midnight Blue
-  "linear-gradient(135deg, #1c1917 0%, #78350f 50%, #d97706 100%)", // Amber Gold
-  "linear-gradient(135deg, #064e3b 0%, #047857 50%, #10b981 100%)", // Emerald Cyan
-  "linear-gradient(135deg, #4c0519 0%, #881337 50%, #e11d48 100%)", // Crimson Rose
-  "linear-gradient(135deg, #2e1065 0%, #581c87 50%, #a855f7 100%)", // Neon Purple
-];
 
 // Poster images for well-known films, keyed by exact "title (year)"
 const POSTER_MAP = {
@@ -59,26 +49,6 @@ const YOUTUBE_TRAILER_MAP = {
   "the lord of the rings: the return of the king (2003)": "r5X-hFf6Bwo",
   "the godfather (1972)": "UaVTIH8mujA",
 };
-
-export function getFallbackPoster(title = "", genres = [], movieId = 0) {
-  const cleanTitle = String(title || "Movie").replace(/\s*\(\d{4}\)\s*$/, "").trim();
-  const index = Math.abs(movieId || cleanTitle.split("").reduce((acc, char) => acc + char.charCodeAt(0), 0)) % GRADIENTS.length;
-  const gradient = GRADIENTS[index];
-  
-  let firstGenre = "Cinema";
-  if (Array.isArray(genres) && genres.length > 0) {
-    firstGenre = String(genres[0]).split(/[,|]/)[0].trim();
-  } else if (typeof genres === "string" && genres.trim()) {
-    firstGenre = genres.split(/[,|]/)[0].trim();
-  }
-
-  return {
-    isFallback: true,
-    gradient,
-    title: cleanTitle,
-    genreTag: firstGenre || "Cinema",
-  };
-}
 
 const YEAR_SUFFIX = /\s*\((\d{4})\)\s*$/;
 

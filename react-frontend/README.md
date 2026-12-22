@@ -39,3 +39,9 @@ It needs:
 
 Playwright arguments go after `--`, for example `npm run test:e2e -- -g "chat"` or
 `npm run test:e2e -- --headed --workers 1`. Screenshots of failures are in `e2e/test-results/`.
+
+## Design
+
+Colours, type sizes and spacing are variables in `src/styles/tokens.css`. Films without a poster get a title card
+(`src/components/Common/FilmArt.jsx`), coloured by genre. The Archivo font is served by the site itself, under the
+SIL Open Font License (`src/fonts/OFL.txt`).

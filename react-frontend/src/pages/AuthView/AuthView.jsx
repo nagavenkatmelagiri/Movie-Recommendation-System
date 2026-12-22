@@ -1,7 +1,14 @@
 import React, { useState } from "react";
+import Icon from "../../components/Common/Icon";
+
+// Tone and shape of the blank cards in the picture. They stand for no film in particular.
+const WALL = [
+  ["marigold", 0], ["petrol", 3], ["bone", 5], ["oxblood", 2],
+  ["cobalt", 4], ["sand", 1], ["slate", 0], ["rust", 3],
+  ["plum", 5], ["sky", 2], ["moss", 4], ["marigold", 1],
+];
 
 export default function AuthView({
-  token,
   authMode,
   setAuthMode,
   name,
@@ -16,159 +23,95 @@ export default function AuthView({
 }) {
   const isLogin = authMode === "login";
   const [showPassword, setShowPassword] = useState(false);
+  const submitLabel = isLogin
+    ? authLoading ? "Signing In..." : "Sign In to Cinema"
+    : authLoading ? "Creating Account..." : "Create Account";
 
   return (
-    <div className="auth-cinematic-page">
-      <div className="auth-bg-overlay"></div>
-
-      <div className="auth-split-container">
-        {/* Left Hero Brand Section */}
-        <div className="auth-brand-hero">
-          <div className="brand-logo-hero">
-            <span className="logo-pop-icon">🎬</span>
-            <span className="brand-name">
-              MOVIE <span className="brand-highlight">ZONE</span>
-            </span>
-          </div>
-
-          <div className="hero-badge-row">
-            <span className="hero-feature-pill">✨ Smart Mood Finder</span>
-            <span className="hero-feature-pill">🎯 Tailored Picks</span>
-            <span className="hero-feature-pill">🔖 Custom Watchlists</span>
-          </div>
-
-          <h1 className="auth-hero-title">
-            Discover Your Next Favorite Film
-          </h1>
-
-          <p className="auth-hero-description">
-            Experience smart personalized movie recommendations tailored to your taste, mood, and favorite genres.
-          </p>
-
-          <div className="hero-stats-row">
-            <div className="hero-stat-item">
-              <span className="stat-num">1M+</span>
-              <span className="stat-desc">Ratings Analyzed</span>
-            </div>
-            <div className="hero-stat-item">
-              <span className="stat-num">Curated</span>
-              <span className="stat-desc">Movie Catalog</span>
-            </div>
-            <div className="hero-stat-item">
-              <span className="stat-num">TF-IDF</span>
-              <span className="stat-desc">Mood & Vibe Search</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Right Glassmorphic Auth Form Card */}
-        <div className="auth-card-wrapper">
-          <div className="auth-glass-card glass-card">
-            {/* Tab Header */}
-            <div className="auth-tabs-header">
-              <button
-                className={`auth-tab-btn ${isLogin ? "active" : ""}`}
-                onClick={() => setAuthMode("login")}
-              >
-                Sign In
-              </button>
-              <button
-                className={`auth-tab-btn ${!isLogin ? "active" : ""}`}
-                onClick={() => setAuthMode("register")}
-              >
-                Register
-              </button>
-            </div>
-
-            <div className="auth-card-body">
-              <h2 className="auth-form-heading">
-                {isLogin ? "Welcome Back" : "Create Account"}
-              </h2>
-              <p className="auth-form-subtext">
-                {isLogin
-                  ? "Enter your credentials to access your personalized dashboard"
-                  : "Sign up to start building custom watchlists and personalized movie recommendations"}
-              </p>
-
-              <form
-                className="cinematic-form"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  handleAuth();
-                }}
-              >
-                {!isLogin && (
-                  <div className="input-group">
-                    <label className="input-label">Full Name</label>
-                    <div className="input-wrapper">
-                      <span className="input-icon">👤</span>
-                      <input
-                        type="text"
-                        placeholder="John Doe"
-                        value={name}
-                        onChange={(e) => setName(e.target.value)}
-                        className="cinematic-input-field"
-                        required
-                      />
-                    </div>
-                  </div>
-                )}
-
-                <div className="input-group">
-                  <label className="input-label">Email Address</label>
-                  <div className="input-wrapper">
-                    <span className="input-icon">✉️</span>
-                    <input
-                      type="email"
-                      placeholder="user@example.com"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      className="cinematic-input-field"
-                      required
-                    />
-                  </div>
-                </div>
-
-                <div className="input-group">
-                  <label className="input-label">Password</label>
-                  <div className="input-wrapper">
-                    <span className="input-icon">🔒</span>
-                    <input
-                      type={showPassword ? "text" : "password"}
-                      placeholder="••••••••"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      className="cinematic-input-field"
-                      required
-                    />
-                    <button
-                      type="button"
-                      className="password-toggle-btn"
-                      onClick={() => setShowPassword(!showPassword)}
-                    >
-                      {showPassword ? "👁️" : "🙈"}
-                    </button>
-                  </div>
-                </div>
-
-                <button type="submit" className="primary-glow-btn submit-auth-btn" disabled={authLoading}>
-                  {authLoading
-                    ? isLogin
-                      ? "Signing In..."
-                      : "Creating Account..."
-                    : isLogin
-                      ? "🍿 Sign In to Cinema"
-                      : "✨ Create Account"}
-                </button>
-              </form>
-
-              {authMessage && (
-                <div className="auth-alert-message">{authMessage}</div>
-              )}
-            </div>
-          </div>
-        </div>
+    <main className="auth-page">
+      <div className="auth-wall" aria-hidden="true">
+        {WALL.map(([tone, shape], index) => (
+          <div key={index} className="film-art film-art-title" data-tone={tone} data-shape={shape} />
+        ))}
       </div>
-    </div>
+
+      <div className="auth-panel">
+        <p className="wordmark">MovieZone</p>
+        <h1 className="display">Find something worth watching.</h1>
+        <p className="lead">Rate films, keep a watchlist, and get picks based on your own taste or mood.</p>
+
+        <div className="tabs" role="group" aria-label="Sign in or register">
+          <button type="button" className="tab" aria-pressed={isLogin} onClick={() => setAuthMode("login")}>
+            Sign In
+          </button>
+          <button type="button" className="tab" aria-pressed={!isLogin} onClick={() => setAuthMode("register")}>
+            Register
+          </button>
+        </div>
+
+        <form
+          className="form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            handleAuth();
+          }}
+        >
+          {!isLogin && (
+            <label className="field">
+              Full name
+              <input
+                type="text"
+                className="input"
+                autoComplete="name"
+                placeholder="John Doe"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                required
+              />
+            </label>
+          )}
+          <label className="field">
+            Email address
+            <input
+              type="email"
+              className="input"
+              autoComplete="email"
+              placeholder="user@example.com"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+            />
+          </label>
+          <div className="field">
+            <label htmlFor="auth-password">Password</label>
+            <div className="input-with-button">
+              <input
+                id="auth-password"
+                type={showPassword ? "text" : "password"}
+                className="input"
+                autoComplete={isLogin ? "current-password" : "new-password"}
+                placeholder="••••••••"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+              />
+              <button
+                type="button"
+                className="btn btn-icon"
+                aria-label={showPassword ? "Hide password" : "Show password"}
+                onClick={() => setShowPassword(!showPassword)}
+              >
+                <Icon name={showPassword ? "eyeOff" : "eye"} />
+              </button>
+            </div>
+          </div>
+          <button type="submit" className="btn btn-primary" disabled={authLoading}>
+            {submitLabel}
+          </button>
+        </form>
+
+        <div role="status">{authMessage && <p className="notice auth-alert-message">{authMessage}</p>}</div>
+      </div>
+    </main>
   );
 }

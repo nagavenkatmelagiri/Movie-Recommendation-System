@@ -1,8 +1,12 @@
 import React, { useEffect, useState } from "react";
 import { extractApiErrorMessage } from "../../services/apiConfig";
+import Dialog, { ConfirmDialog } from "../../components/Common/Dialog";
+import Icon from "../../components/Common/Icon";
 import LoadError from "../../components/Common/LoadError";
 import Pager from "../../components/Common/Pager";
+import Toast from "../../components/Common/Toast";
 import useMovieSearch from "../../hooks/useMovieSearch";
+import { displayTitleWithYear, splitGenres, STATUS_LABELS } from "../../services/displayHelpers";
 import SystemHealth from "./SystemHealth.jsx";
 import {
   createAdminMovie,
@@ -16,15 +20,28 @@ import {
 
 export function MessageCounts({ sent, received }) {
   return (
-    <div className="user-message-counts">
+    <div>
       <p>
         Messages sent: <strong>{sent}</strong>
       </p>
       <p>
         Messages received: <strong>{received}</strong>
       </p>
-      <p className="modal-empty-note">Messages are private. Admins can see only how many there are.</p>
+      <p className="muted">Messages are private. Admins can see only how many there are.</p>
     </div>
+  );
+}
+
+function DetailList({ items, empty, render }) {
+  if (!items?.length) return <p className="muted">{empty}</p>;
+  return (
+    <ul className="film-list">
+      {items.map((item, index) => (
+        <li key={index}>
+          <div className="film-list-open">{render(item)}</div>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -50,6 +67,9 @@ export default function AdminView() {
   const [newMovieGenre, setNewMovieGenre] = useState("Sci-Fi|Action");
   const [newMovieYear, setNewMovieYear] = useState(new Date().getFullYear());
   const [newMovieLensId, setNewMovieLensId] = useState("");
+
+  // { user } or { movie } while asking for confirmation
+  const [toDelete, setToDelete] = useState(null);
 
   const [notification, setNotification] = useState("");
 
@@ -106,13 +126,7 @@ export default function AdminView() {
   };
 
   const handleDeleteUser = async (targetUserId) => {
-    if (
-      !window.confirm(
-        `Are you sure you want to delete user #${targetUserId}? This will permanently cascade-delete their ratings, watchlist, and follow relationships while preserving chat history.`
-      )
-    ) {
-      return;
-    }
+    setToDelete(null);
     try {
       await deleteAdminUser(targetUserId);
       setUsers((prev) => prev.filter((u) => u.userId !== targetUserId));
@@ -149,13 +163,7 @@ export default function AdminView() {
   };
 
   const handleDeleteMovie = async (movieId, movieTitle) => {
-    if (
-      !window.confirm(
-        `Delete movie "${movieTitle}" from catalog? This will cascade-delete associated ratings and watchlist entries.`
-      )
-    ) {
-      return;
-    }
+    setToDelete(null);
     try {
       await deleteAdminMovie(movieId);
       catalog.reload();
@@ -193,242 +201,146 @@ export default function AdminView() {
     return matchesSearch && matchesRole;
   });
 
+  const figures = stats && [
+    ["Users", stats.totalUsers],
+    ["Movies", stats.totalMovies],
+    ["Ratings", stats.totalRatings],
+    ["Watchlist items", stats.totalWatchlistEntries],
+    ["Messages", stats.totalMessages],
+    ["Average rating", stats.systemAverageRating],
+  ];
+  const detail = selectedUserDetail;
+
   return (
-    <div className="admin-portal-container">
-      {notification && <div className="admin-toast-banner">{notification}</div>}
+    <main className="page">
+      <Toast message={notification} />
 
-      {/* Admin Top Header */}
-      <div className="admin-header-hero glass-card">
-        <div className="admin-header-content">
-          <div className="admin-header-titles">
-            <span className="admin-badge">🛡️ Administrator Management Console</span>
-            <h1>MovieZone Admin Operations</h1>
-            <p>
-              Dedicated administrator portal to manage user accounts, oversee the movie catalog, inspect user data tracks, and monitor server diagnostics.
-            </p>
-          </div>
-          <div className="admin-header-actions">
-            <button
-              className="admin-refresh-btn"
-              onClick={() => {
-                fetchAdminData();
-                catalog.reload();
-              }}
-            >
-              🔄 Refresh
-            </button>
-            <button className="admin-export-btn" onClick={handleExportJSON} disabled={!stats || Boolean(loadError)}>
-              📥 Export System JSON
-            </button>
-          </div>
-        </div>
-
-        {/* System KPI Cards Grid */}
-        {stats && (
-          <div className="admin-stats-grid">
-            <div className="admin-kpi-card">
-              <div className="kpi-icon-wrap" style={{ background: "rgba(99, 102, 241, 0.2)", color: "#818cf8" }}>
-                👥
-              </div>
-              <div className="kpi-info">
-                <span className="kpi-label">Registered Users</span>
-                <h3>{stats.totalUsers}</h3>
-              </div>
-            </div>
-
-            <div className="admin-kpi-card">
-              <div className="kpi-icon-wrap" style={{ background: "rgba(244, 63, 94, 0.2)", color: "#fb7185" }}>
-                🎬
-              </div>
-              <div className="kpi-info">
-                <span className="kpi-label">Catalog Movies</span>
-                <h3>{stats.totalMovies}</h3>
-              </div>
-            </div>
-
-            <div className="admin-kpi-card">
-              <div className="kpi-icon-wrap" style={{ background: "rgba(245, 158, 11, 0.2)", color: "#fbbf24" }}>
-                ⭐
-              </div>
-              <div className="kpi-info">
-                <span className="kpi-label">Ratings Recorded</span>
-                <h3>{stats.totalRatings}</h3>
-              </div>
-            </div>
-
-            <div className="admin-kpi-card">
-              <div className="kpi-icon-wrap" style={{ background: "rgba(16, 185, 129, 0.2)", color: "#34d399" }}>
-                📑
-              </div>
-              <div className="kpi-info">
-                <span className="kpi-label">Watchlist Items</span>
-                <h3>{stats.totalWatchlistEntries}</h3>
-              </div>
-            </div>
-
-            <div className="admin-kpi-card">
-              <div className="kpi-icon-wrap" style={{ background: "rgba(168, 85, 247, 0.2)", color: "#c084fc" }}>
-                💬
-              </div>
-              <div className="kpi-info">
-                <span className="kpi-label">Chat Messages</span>
-                <h3>{stats.totalMessages}</h3>
-              </div>
-            </div>
-
-            <div className="admin-kpi-card">
-              <div className="kpi-icon-wrap" style={{ background: "rgba(59, 130, 246, 0.2)", color: "#60a5fa" }}>
-                🎯
-              </div>
-              <div className="kpi-info">
-                <span className="kpi-label">Platform Avg</span>
-                <h3>{stats.systemAverageRating} ★</h3>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Admin Navigation Tabs */}
-        <div className="admin-sub-tabs-row">
+      <div className="page-head">
+        <h1 className="display page-title">Admin</h1>
+        <div className="button-row">
           <button
-            className={`admin-sub-tab ${activeAdminTab === "USERS" ? "active" : ""}`}
-            onClick={() => setActiveAdminTab("USERS")}
+            type="button"
+            className="btn"
+            onClick={() => {
+              fetchAdminData();
+              catalog.reload();
+            }}
           >
-            👥 User Data & Accounts{loadError ? "" : ` (${users.length})`}
+            <Icon name="refresh" /> Refresh
           </button>
-          <button
-            className={`admin-sub-tab ${activeAdminTab === "MOVIES" ? "active" : ""}`}
-            onClick={() => setActiveAdminTab("MOVIES")}
-          >
-            🎬 Movie Catalog Manager{stats ? ` (${stats.totalMovies})` : ""}
-          </button>
-          <button
-            className={`admin-sub-tab ${activeAdminTab === "SYSTEM" ? "active" : ""}`}
-            onClick={() => setActiveAdminTab("SYSTEM")}
-          >
-            ⚙️ Server & Diagnostics
+          <button type="button" className="btn" onClick={handleExportJSON} disabled={!stats || Boolean(loadError)}>
+            <Icon name="download" /> Export JSON
           </button>
         </div>
       </div>
 
-      {/* ================= TAB 1: USERS DATA & CONTROL ================= */}
+      {figures && (
+        <dl className="figures">
+          {figures.map(([label, value]) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+
+      <div className="tabs" role="group" aria-label="Admin sections">
+        {[
+          ["USERS", "User Accounts"],
+          ["MOVIES", "Movie Catalog Manager"],
+          ["SYSTEM", "Server & Diagnostics"],
+        ].map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            className="tab"
+            aria-pressed={activeAdminTab === id}
+            onClick={() => setActiveAdminTab(id)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
       {activeAdminTab === "USERS" && (
-        <div className="admin-users-explorer glass-card">
-          <div className="explorer-header">
-            <div className="explorer-title-box">
-              <h3>Registered User Accounts & Activity</h3>
-              <p>Inspect user rating history, review lists, promote/demote roles, or remove accounts.</p>
-            </div>
-
-            <div className="explorer-controls">
-              <div className="admin-search-wrap">
-                <span>🔍</span>
-                <input
-                  type="text"
-                  placeholder="Search by name, email, or ID..."
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                />
-                {searchTerm && <button onClick={() => setSearchTerm("")}>✕</button>}
-              </div>
-
-              <select
-                className="admin-role-select"
-                value={roleFilter}
-                onChange={(e) => setRoleFilter(e.target.value)}
-              >
-                <option value="ALL">All Roles</option>
-                <option value="USER">USER</option>
-                <option value="ADMIN">ADMIN</option>
-              </select>
-            </div>
+        <section aria-label="User accounts">
+          <div className="toolbar">
+            <input
+              type="search"
+              className="input"
+              aria-label="Search users"
+              placeholder="Search by name, email, or ID"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+            />
+            <select
+              className="input"
+              aria-label="Role"
+              value={roleFilter}
+              onChange={(e) => setRoleFilter(e.target.value)}
+            >
+              <option value="ALL">All roles</option>
+              <option value="USER">Users</option>
+              <option value="ADMIN">Admins</option>
+            </select>
           </div>
 
-          <div className="admin-table-scroller">
-            {loading ? (
-              <div className="admin-loading-box">
-                <div className="spinner-loader" />
-                <p>Loading user database...</p>
-              </div>
-            ) : loadError ? (
-              <LoadError message={loadError} onRetry={fetchAdminData} />
-            ) : filteredUsers.length === 0 ? (
-              <div className="admin-empty-table">
-                <p>No matching users found.</p>
-              </div>
-            ) : (
+          {loading ? (
+            <p className="notice">Loading users...</p>
+          ) : loadError ? (
+            <LoadError message={loadError} onRetry={fetchAdminData} />
+          ) : filteredUsers.length === 0 ? (
+            <p className="notice">No matching users found.</p>
+          ) : (
+            <div className="admin-table-scroller" tabIndex="0" role="region" aria-label="Users table">
               <table className="admin-table">
                 <thead>
                   <tr>
-                    <th>User ID</th>
-                    <th>User</th>
+                    <th>ID</th>
+                    <th>Name</th>
                     <th>Email</th>
                     <th>Role</th>
-                    <th>Ratings Given</th>
-                    <th>Avg Rating</th>
-                    <th>Watchlist Count</th>
-                    <th>Following</th>
-                    <th>Admin Actions</th>
+                    <th className="number">Ratings</th>
+                    <th className="number">Average</th>
+                    <th className="number">Watchlist</th>
+                    <th className="number">Following</th>
+                    <th>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
                   {filteredUsers.map((u) => (
-                    <tr key={u.userId} className="admin-user-row">
+                    <tr key={u.userId}>
+                      <td className="muted">{u.userId}</td>
                       <td>
-                        <span className="user-id-badge">#{u.userId}</span>
+                        <strong>{u.name || "User"}</strong>
                       </td>
+                      <td>{u.email}</td>
+                      <td className={u.role === "ADMIN" ? "accent" : undefined}>{u.role || "USER"}</td>
+                      <td className="number">{u.ratingsCount}</td>
+                      <td className="number">{u.averageRatingGiven > 0 ? u.averageRatingGiven : "–"}</td>
+                      <td className="number">{u.watchlistCount}</td>
+                      <td className="number">{u.followingCount}</td>
                       <td>
-                        <div className="user-table-name-wrap">
-                          <div className="user-table-avatar">
-                            {u.name ? u.name.charAt(0).toUpperCase() : "👤"}
-                          </div>
-                          <strong>{u.name || "User"}</strong>
-                        </div>
-                      </td>
-                      <td>
-                        <span className="user-table-email">{u.email}</span>
-                      </td>
-                      <td>
-                        <span className={`role-pill ${u.role === "ADMIN" ? "admin" : "user"}`}>
-                          {u.role || "USER"}
-                        </span>
-                      </td>
-                      <td>
-                        <span className="metric-pill ratings-pill">⭐ {u.ratingsCount} films</span>
-                      </td>
-                      <td>
-                        <span className="metric-pill score-pill">
-                          {u.averageRatingGiven > 0 ? `${u.averageRatingGiven} ★` : "—"}
-                        </span>
-                      </td>
-                      <td>
-                        <span className="metric-pill watchlist-pill">📑 {u.watchlistCount} saved</span>
-                      </td>
-                      <td>
-                        <span className="metric-pill friends-pill">👥 {u.followingCount} friends</span>
-                      </td>
-                      <td>
-                        <div className="admin-row-actions">
+                        <div className="row-actions">
                           <button
-                            className="btn-inspect-user"
+                            type="button"
+                            className="btn btn-sm"
                             onClick={() => handleInspectUser(u.userId)}
-                            title="Inspect complete user data"
+                            disabled={loadingDetail}
                           >
-                            🔍 Inspect
+                            Inspect
                           </button>
-                          <button
-                            className="btn-role-toggle"
-                            onClick={() => handleToggleRole(u)}
-                            title="Toggle role between USER and ADMIN"
-                          >
+                          <button type="button" className="btn btn-sm" onClick={() => handleToggleRole(u)}>
                             {u.role === "ADMIN" ? "Demote" : "Make Admin"}
                           </button>
                           <button
-                            className="btn-delete-row"
-                            onClick={() => handleDeleteUser(u.userId)}
-                            title="Delete user"
+                            type="button"
+                            className="btn btn-icon btn-danger"
+                            aria-label={`Delete ${u.name || "user"}`}
+                            onClick={() => setToDelete({ user: u })}
                           >
-                            🗑️
+                            <Icon name="trash" />
                           </button>
                         </div>
                       </td>
@@ -436,289 +348,229 @@ export default function AdminView() {
                   ))}
                 </tbody>
               </table>
-            )}
-          </div>
-        </div>
+            </div>
+          )}
+        </section>
       )}
 
-      {/* ================= TAB 2: MOVIE CATALOG MANAGER ================= */}
       {activeAdminTab === "MOVIES" && (
-        <div className="admin-users-explorer glass-card">
-          <div className="explorer-header">
-            <div className="explorer-title-box">
-              <h3>🎬 Movie Catalog Management</h3>
-              <p>Add new movie titles, update genres, and manage the system recommendation catalog.</p>
-            </div>
-
-            <div className="explorer-controls">
-              <div className="admin-search-wrap">
-                <span>🔍</span>
-                <input
-                  type="text"
-                  placeholder="Search catalog movies..."
-                  value={movieSearchTerm}
-                  onChange={(e) => setMovieSearchTerm(e.target.value)}
-                />
-              </div>
-              <button
-                className="admin-export-btn"
-                onClick={() => setShowAddMovieModal(true)}
-              >
-                ➕ Add New Movie
-              </button>
-            </div>
+        <section aria-label="Movie catalog">
+          <div className="toolbar">
+            <input
+              type="search"
+              className="input"
+              aria-label="Search catalog movies"
+              placeholder="Search catalog movies..."
+              value={movieSearchTerm}
+              onChange={(e) => setMovieSearchTerm(e.target.value)}
+            />
+            <button type="button" className="btn btn-primary" onClick={() => setShowAddMovieModal(true)}>
+              <Icon name="plus" /> Add New Movie
+            </button>
           </div>
 
-          <div className="admin-table-scroller">
-            <table className="admin-table">
-              <thead>
-                <tr>
-                  <th>Movie ID</th>
-                  <th>Title</th>
-                  <th>Genre</th>
-                  <th>Release Year</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {catalog.movies.map((m) => (
-                  <tr key={m.movieId} className="admin-user-row">
-                    <td>
-                      <span className="user-id-badge">#{m.movieId}</span>
-                    </td>
-                    <td>
-                      <strong>{m.title}</strong>
-                    </td>
-                    <td>
-                      <span className="rating-genre-tag">{m.genre || "Cinema"}</span>
-                    </td>
-                    <td>
-                      <span>{m.releaseYear || "—"}</span>
-                    </td>
-                    <td>
-                      <button
-                        className="btn-delete-row"
-                        onClick={() => handleDeleteMovie(m.movieId, m.title)}
-                        title="Delete movie"
-                      >
-                        🗑️ Delete
-                      </button>
-                    </td>
+          {catalog.error ? (
+            <LoadError message={catalog.error} onRetry={catalog.reload} />
+          ) : !catalog.loading && catalog.count === 0 ? (
+            <p className="notice">No matching movies found.</p>
+          ) : (
+            <div className="admin-table-scroller" tabIndex="0" role="region" aria-label="Movies table">
+              <table className="admin-table">
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>Title</th>
+                    <th>Genre</th>
+                    <th>Year</th>
+                    <th>Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-            {catalog.error && <LoadError message={catalog.error} onRetry={catalog.reload} />}
-            {!catalog.error && !catalog.loading && catalog.count === 0 && (
-              <div className="admin-empty-table">
-                <p>No matching movies found.</p>
-              </div>
-            )}
-            <Pager page={catalog.page} pageCount={catalog.pageCount} onChange={catalog.setPage} disabled={catalog.loading} />
-          </div>
-        </div>
+                </thead>
+                <tbody>
+                  {catalog.movies.map((m) => (
+                    <tr key={m.movieId}>
+                      <td className="muted">{m.movieId}</td>
+                      <td>
+                        <strong>{m.title}</strong>
+                      </td>
+                      <td>{splitGenres(m).join(", ") || "–"}</td>
+                      <td>{m.releaseYear || "–"}</td>
+                      <td>
+                        <button
+                          type="button"
+                          className="btn btn-icon btn-danger"
+                          aria-label={`Delete ${m.title}`}
+                          onClick={() => setToDelete({ movie: m })}
+                        >
+                          <Icon name="trash" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <Pager page={catalog.page} pageCount={catalog.pageCount} onChange={catalog.setPage} disabled={catalog.loading} />
+        </section>
       )}
 
-      {/* ================= TAB 3: SERVER & DIAGNOSTICS ================= */}
       {activeAdminTab === "SYSTEM" && <SystemHealth />}
 
-      {/* Add Movie Modal */}
+      {toDelete?.user && (
+        <ConfirmDialog
+          title={`Delete ${toDelete.user.name || `user #${toDelete.user.userId}`}?`}
+          action="Delete user"
+          onConfirm={() => handleDeleteUser(toDelete.user.userId)}
+          onCancel={() => setToDelete(null)}
+        >
+          This permanently deletes the account ({toDelete.user.email}) with its ratings, watchlist and follows. Their
+          chat messages are kept.
+        </ConfirmDialog>
+      )}
+      {toDelete?.movie && (
+        <ConfirmDialog
+          title={`Delete ${toDelete.movie.title}?`}
+          action="Delete movie"
+          onConfirm={() => handleDeleteMovie(toDelete.movie.movieId, toDelete.movie.title)}
+          onCancel={() => setToDelete(null)}
+        >
+          This also permanently deletes every rating and watchlist entry for this movie.
+        </ConfirmDialog>
+      )}
+
       {showAddMovieModal && (
-        <div className="admin-modal-backdrop" onClick={() => setShowAddMovieModal(false)}>
-          <div className="admin-user-modal glass-card modal-sm" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-user-hero">
-              <div className="modal-avatar">🎬</div>
-              <div className="modal-user-info">
-                <h2>Add New Movie to Catalog</h2>
-                <p className="modal-email">Enter details to index into MovieZone recommendation matrix</p>
-              </div>
-              <button className="modal-close-btn" onClick={() => setShowAddMovieModal(false)}>✕</button>
+        <Dialog labelledBy="add-movie-title" className="dialog-small" onClose={() => setShowAddMovieModal(false)}>
+          <form className="dialog-body form" onSubmit={handleAddMovie}>
+            <h2 id="add-movie-title">Add a movie</h2>
+            <label className="field">
+              Title
+              <input
+                type="text"
+                className="input"
+                placeholder="e.g. Oppenheimer"
+                value={newMovieTitle}
+                onChange={(e) => setNewMovieTitle(e.target.value)}
+                required
+              />
+            </label>
+            <label className="field">
+              Genres, separated by |
+              <input
+                type="text"
+                className="input"
+                placeholder="e.g. Drama|History"
+                value={newMovieGenre}
+                onChange={(e) => setNewMovieGenre(e.target.value)}
+                required
+              />
+            </label>
+            <label className="field">
+              Release year
+              <input
+                type="number"
+                className="input"
+                value={newMovieYear}
+                onChange={(e) => setNewMovieYear(e.target.value)}
+                required
+              />
+            </label>
+            <label className="field">
+              MovieLens ID (optional)
+              <input
+                type="number"
+                min="1"
+                max="2147483647"
+                step="1"
+                className="input"
+                placeholder="Needed for this movie to be recommended"
+                value={newMovieLensId}
+                onChange={(e) => setNewMovieLensId(e.target.value)}
+              />
+            </label>
+            <div className="button-row">
+              <button type="submit" className="btn btn-primary">
+                Save Movie
+              </button>
+              <button type="button" className="btn" onClick={() => setShowAddMovieModal(false)}>
+                Cancel
+              </button>
             </div>
-
-            <form className="add-movie-form" onSubmit={handleAddMovie}>
-              <div className="input-group">
-                <label className="input-label">Movie Title</label>
-                <input
-                  type="text"
-                  className="cinematic-input-field"
-                  placeholder="e.g. Oppenheimer"
-                  value={newMovieTitle}
-                  onChange={(e) => setNewMovieTitle(e.target.value)}
-                  required
-                />
-              </div>
-
-              <div className="input-group">
-                <label className="input-label">Genre (pipe separated)</label>
-                <input
-                  type="text"
-                  className="cinematic-input-field"
-                  placeholder="e.g. Drama|History|Biography"
-                  value={newMovieGenre}
-                  onChange={(e) => setNewMovieGenre(e.target.value)}
-                  required
-                />
-              </div>
-
-              <div className="input-group">
-                <label className="input-label">Release Year</label>
-                <input
-                  type="number"
-                  className="cinematic-input-field"
-                  value={newMovieYear}
-                  onChange={(e) => setNewMovieYear(e.target.value)}
-                  required
-                />
-              </div>
-
-              <div className="input-group">
-                <label className="input-label" htmlFor="new-movie-movielens-id">
-                  MovieLens ID (optional)
-                </label>
-                <input
-                  id="new-movie-movielens-id"
-                  type="number"
-                  min="1"
-                  max="2147483647"
-                  step="1"
-                  className="cinematic-input-field"
-                  placeholder="Needed for this movie to be recommended"
-                  value={newMovieLensId}
-                  onChange={(e) => setNewMovieLensId(e.target.value)}
-                />
-              </div>
-
-              <div className="modal-form-actions">
-                <button type="button" className="admin-refresh-btn" onClick={() => setShowAddMovieModal(false)}>
-                  Cancel
-                </button>
-                <button type="submit" className="admin-export-btn">
-                  ➕ Save Movie
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+          </form>
+        </Dialog>
       )}
 
-      {/* Deep User Inspection Modal */}
-      {selectedUserDetail && (
-        <div className="admin-modal-backdrop" onClick={() => setSelectedUserDetail(null)}>
-          <div className="admin-user-modal glass-card" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-user-hero">
-              <div className="modal-avatar">
-                {selectedUserDetail.user?.name ? selectedUserDetail.user.name.charAt(0).toUpperCase() : "👤"}
-              </div>
-              <div className="modal-user-info">
-                <div className="modal-user-top">
-                  <h2>{selectedUserDetail.user?.name}</h2>
-                  <span className="role-pill user">{selectedUserDetail.user?.role || "USER"}</span>
-                </div>
-                <p className="modal-email">{selectedUserDetail.user?.email} • User #{selectedUserDetail.user?.userId}</p>
-                <div className="modal-stats-chips">
-                  <span>⭐ {selectedUserDetail.totalRatings} Ratings</span>
-                  <span>🎯 {selectedUserDetail.averageRating} Avg Score</span>
-                  <span>📑 {selectedUserDetail.watchlist?.length || 0} Watchlist Items</span>
-                  <span>👥 {selectedUserDetail.followedFriends?.length || 0} Following</span>
-                </div>
-              </div>
-              <button className="modal-close-btn" onClick={() => setSelectedUserDetail(null)}>
-                ✕
-              </button>
+      {detail && (
+        <Dialog labelledBy="user-dialog-title" className="admin-user-modal" onClose={() => setSelectedUserDetail(null)}>
+          <div className="dialog-body">
+            <h2 id="user-dialog-title">{detail.user?.name}</h2>
+            <p className="film-facts">
+              <span>{detail.user?.email}</span>
+              <span>User {detail.user?.userId}</span>
+              <span>{detail.user?.role || "USER"}</span>
+              <span>Average rating {detail.averageRating}</span>
+            </p>
+            <div className="tabs" role="group" aria-label="User data">
+              {[
+                ["RATINGS", `Ratings (${detail.ratings?.length || 0})`],
+                ["WATCHLIST", `Watchlist (${detail.watchlist?.length || 0})`],
+                ["SOCIAL", `Following (${detail.followedFriends?.length || 0})`],
+                ["MESSAGES", "Message counts"],
+              ].map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  className="tab"
+                  aria-pressed={activeUserModalTab === id}
+                  onClick={() => setActiveUserModalTab(id)}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
 
-            <div className="modal-tabs-row">
-              <button
-                className={`modal-tab-btn ${activeUserModalTab === "RATINGS" ? "active" : ""}`}
-                onClick={() => setActiveUserModalTab("RATINGS")}
-              >
-                ⭐ Ratings & Reviews ({selectedUserDetail.ratings?.length || 0})
-              </button>
-              <button
-                className={`modal-tab-btn ${activeUserModalTab === "WATCHLIST" ? "active" : ""}`}
-                onClick={() => setActiveUserModalTab("WATCHLIST")}
-              >
-                📋 Saved Watchlist ({selectedUserDetail.watchlist?.length || 0})
-              </button>
-              <button
-                className={`modal-tab-btn ${activeUserModalTab === "SOCIAL" ? "active" : ""}`}
-                onClick={() => setActiveUserModalTab("SOCIAL")}
-              >
-                👥 Friends Followed ({selectedUserDetail.followedFriends?.length || 0})
-              </button>
-              <button
-                className={`modal-tab-btn ${activeUserModalTab === "MESSAGES" ? "active" : ""}`}
-                onClick={() => setActiveUserModalTab("MESSAGES")}
-              >
-                💬 Message Counts
-              </button>
-            </div>
-
-            <div className="modal-tab-content">
-              {activeUserModalTab === "RATINGS" && (
-                <div className="user-ratings-list">
-                  {(!selectedUserDetail.ratings || selectedUserDetail.ratings.length === 0) ? (
-                    <p className="modal-empty-note">No ratings recorded for this user.</p>
-                  ) : (
-                    selectedUserDetail.ratings.map((r, idx) => (
-                      <div key={idx} className="user-rating-item glass-card">
-                        <div className="rating-item-header">
-                          <h4>{r.movie?.title}</h4>
-                          <span className="rating-score-stars">{"★".repeat(r.score || 0)} ({r.score} / 5.0)</span>
-                        </div>
-                        <span className="rating-genre-tag">{r.movie?.genre || "Cinema"}</span>
-                        {r.reviewText && <p className="rating-review-text">"{r.reviewText}"</p>}
-                      </div>
-                    ))
-                  )}
-                </div>
-              )}
-
-              {activeUserModalTab === "WATCHLIST" && (
-                <div className="user-watchlist-grid">
-                  {(!selectedUserDetail.watchlist || selectedUserDetail.watchlist.length === 0) ? (
-                    <p className="modal-empty-note">Watchlist is currently empty.</p>
-                  ) : (
-                    selectedUserDetail.watchlist.map((w, idx) => (
-                      <div key={idx} className="user-watchlist-item glass-card">
-                        <div className="watchlist-item-top">
-                          <strong>{w.title}</strong>
-                          <span className="watchlist-status-badge">{w.status || "PLAN_TO_WATCH"}</span>
-                        </div>
-                        <span className="watchlist-genre-sub">{w.genre || "Cinema"}</span>
-                      </div>
-                    ))
-                  )}
-                </div>
-              )}
-
-              {activeUserModalTab === "SOCIAL" && (
-                <div className="user-friends-list">
-                  {(!selectedUserDetail.followedFriends || selectedUserDetail.followedFriends.length === 0) ? (
-                    <p className="modal-empty-note">User is not following any friends.</p>
-                  ) : (
-                    selectedUserDetail.followedFriends.map((f) => (
-                      <div key={f.userId} className="user-friend-card glass-card">
-                        <div className="friend-card-avatar">
-                          {f.name ? f.name.charAt(0).toUpperCase() : "👤"}
-                        </div>
-                        <div className="friend-card-info">
-                          <strong>{f.name}</strong>
-                          <span>{f.email}</span>
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </div>
-              )}
-
-              {activeUserModalTab === "MESSAGES" && (
-                <MessageCounts sent={selectedUserDetail.messagesSent} received={selectedUserDetail.messagesReceived} />
-              )}
-            </div>
+            {activeUserModalTab === "RATINGS" && (
+              <DetailList
+                items={detail.ratings}
+                empty="No ratings yet."
+                render={(r) => (
+                  <>
+                    <strong>{displayTitleWithYear(r.movie?.title)}</strong>
+                    <span className="rating">★ {r.score} / 5</span>
+                    {r.reviewText && <span>{r.reviewText}</span>}
+                  </>
+                )}
+              />
+            )}
+            {activeUserModalTab === "WATCHLIST" && (
+              <DetailList
+                items={detail.watchlist}
+                empty="The watchlist is empty."
+                render={(w) => (
+                  <>
+                    <strong>{displayTitleWithYear(w.title)}</strong>
+                    <span>{STATUS_LABELS[w.status] || STATUS_LABELS.PLAN_TO_WATCH}</span>
+                  </>
+                )}
+              />
+            )}
+            {activeUserModalTab === "SOCIAL" && (
+              <DetailList
+                items={detail.followedFriends}
+                empty="Not following anyone."
+                render={(f) => (
+                  <>
+                    <strong>{f.name}</strong>
+                    <span>{f.email}</span>
+                  </>
+                )}
+              />
+            )}
+            {activeUserModalTab === "MESSAGES" && (
+              <MessageCounts sent={detail.messagesSent} received={detail.messagesReceived} />
+            )}
           </div>
-        </div>
+        </Dialog>
       )}
-    </div>
+    </main>
   );
 }

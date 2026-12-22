@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import Icon from "../../components/Common/Icon";
 import { getAdminHealth } from "../../services/adminService";
 import { API_BASE_URL, extractApiErrorMessage } from "../../services/apiConfig";
 
@@ -18,18 +19,11 @@ const ML_STATES = {
 };
 
 function HealthCard({ title, state }) {
-  const dotColor = state.online ? undefined : { background: "#94a3b8", boxShadow: "none" };
-  const badgeColor = state.online ? undefined : { color: "#cbd5e1", background: "rgba(148, 163, 184, 0.15)" };
   return (
-    <div className="system-health-card glass-card">
-      <div className="health-card-top">
-        <span className={`health-dot ${state.online ? "online" : ""}`} style={dotColor} />
-        <h4>{title}</h4>
-      </div>
-      <p>{state.detail}</p>
-      <span className="health-badge-ok" style={badgeColor}>
-        {state.label}
-      </span>
+    <div className="health-card">
+      <h3>{title}</h3>
+      <p className={`health-state ${state.online ? "online" : ""}`}>{state.label}</p>
+      <p className="muted">{state.detail}</p>
     </div>
   );
 }
@@ -40,7 +34,7 @@ export function HealthCards({ health }) {
   const withVersion = (name, version) => (version ? `${name} ${version}` : name);
 
   return (
-    <div className="system-health-grid">
+    <div className="health-grid">
       <HealthCard title={withVersion("Django API", health?.api?.version)} state={api} />
       <HealthCard
         title={withVersion(health?.database?.engine || "Database", health?.database?.version)}
@@ -78,24 +72,25 @@ export default function SystemHealth() {
   }, []);
 
   return (
-    <div className="admin-users-explorer glass-card">
-      <div className="explorer-header">
-        <div className="explorer-title-box">
-          <h3>⚙️ System Health</h3>
-          <p>
-            {checking
-              ? "Checking services..."
-              : health?.checkedAt
-              ? `Checked at ${new Date(health.checkedAt).toLocaleTimeString()}`
-              : "Not checked."}
-          </p>
-        </div>
-        <button className="admin-refresh-btn" onClick={check} disabled={checking}>
-          🔄 Check again
+    <section aria-label="System health">
+      <div className="toolbar">
+        <p role="status">
+          {checking
+            ? "Checking services..."
+            : health?.checkedAt
+            ? `Checked at ${new Date(health.checkedAt).toLocaleTimeString()}`
+            : "Not checked."}
+        </p>
+        <button type="button" className="btn" onClick={check} disabled={checking}>
+          <Icon name="refresh" /> Check again
         </button>
       </div>
-      {error && <div className="auth-alert-message">{error}</div>}
+      {error && (
+        <p className="notice notice-error" role="alert">
+          {error}
+        </p>
+      )}
       <HealthCards health={checking ? null : health} />
-    </div>
+    </section>
   );
 }

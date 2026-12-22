@@ -6,14 +6,14 @@ the results: add new ones instead.
 
 # The two requests that failed in the project audit
 AUDIT_CASES = {
-    "heartwarming feel-good comedy": [["Comedy", "Children's", "Animation", "Romance", "Musical"]],
+    "heartwarming feel-good comedy": [["Comedy", "Children", "Animation", "Romance", "Musical"]],
     "charming romantic comedy": [["Romance"], ["Comedy"]],
 }
 
 # The buttons in react-frontend/src/components/AiMoodRecommender/AiMoodRecommender.jsx
 PRESET_CASES = {
     "mind-bending sci-fi thriller with plot twists": [["Sci-Fi", "Mystery"]],
-    "heartwarming feel-good comedy for a relaxed evening": [["Comedy", "Children's", "Animation", "Romance", "Musical"]],
+    "heartwarming feel-good comedy for a relaxed evening": [["Comedy", "Children", "Animation", "Romance", "Musical"]],
     "classic 90s action adventure or animation": [["Action", "Adventure", "Animation"]],
     "dark psychological crime mystery with suspense": [["Crime", "Mystery", "Thriller", "Film-Noir"]],
     "charming romantic comedy or emotional drama": [["Romance", "Drama"]],
@@ -24,7 +24,7 @@ OTHER_CASES = {
     "something funny to cheer me up": [["Comedy"]],
     "really scary movie with ghosts": [["Horror"]],
     "a sad story that will make me cry": [["Drama"]],
-    "fun cartoon for the kids": [["Animation", "Children's"]],
+    "fun cartoon for the kids": [["Animation", "Children"]],
     "epic battle film about soldiers": [["War"]],
     "cowboys and gunfights": [["Western"]],
     "detective solving a murder": [["Mystery", "Crime", "Film-Noir", "Thriller"]],

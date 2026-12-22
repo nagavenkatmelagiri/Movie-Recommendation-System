@@ -6,7 +6,7 @@ from sklearn.metrics.pairwise import cosine_similarity
 
 from model import recommender
 
-GENRES = ["Action", "Comedy", "Drama", "Sci-Fi", "Children's", "Film-Noir"]
+GENRES = ["Action", "Comedy", "Drama", "Sci-Fi", "Children", "Film-Noir"]
 
 
 @pytest.fixture(scope="module")
@@ -19,13 +19,12 @@ def dataset(tmp_path_factory):
         for mid in range(3, 243, 3)
     }
     ratings = {
-        uid: {int(m): int(rng.integers(1, 6)) for m in rng.choice(list(movies)[:-5], 25, replace=False)}
+        uid: {int(m): int(rng.integers(1, 11)) / 2 for m in rng.choice(list(movies)[:-5], 25, replace=False)}
         for uid in range(1, 41)
     }
-    (folder / "movies.dat").write_text("".join(f"{m}::{t}::{g}\n" for m, (t, g) in movies.items()), encoding="latin1")
-    (folder / "ratings.dat").write_text(
-        "".join(f"{u}::{m}::{r}::978300760\n" for u, given in ratings.items() for m, r in given.items()),
-        encoding="latin1",
+    (folder / "movies.csv").write_text("movieId,title,genres\n" + "".join(f"{m},{t},{g}\n" for m, (t, g) in movies.items()))
+    (folder / "ratings.csv").write_text(
+        "userId,movieId,rating\n" + "".join(f"{u},{m},{r}\n" for u, given in ratings.items() for m, r in given.items())
     )
     recommender.set_model_state(recommender._load_artifacts(folder))
     yield movies, ratings
@@ -77,6 +76,19 @@ def test_mood_search_does_not_refit_the_text_model(dataset, monkeypatch):
         monkeypatch.setattr(vectorizer, "fit", refuse)
         monkeypatch.setattr(vectorizer, "fit_transform", refuse)
     assert len(recommender.recommend_by_prompt("comedy", 5)) == 5
+
+
+def test_unusual_movies_are_read_as_they_are(tmp_path):
+    (tmp_path / "movies.csv").write_text(
+        'movieId,title,genres\n1,"Null, The ""Best"" of 서울 (2023)",(no genres listed)\n2,NaN,Sci-Fi|Children\n', encoding="utf-8"
+    )
+    (tmp_path / "ratings.csv").write_text("userId,movieId,rating\n7,1,0.5\n7,2,4.5\n8,2,4.0\n")
+    state = recommender._load_artifacts(tmp_path)
+    assert state.movies["title"].tolist() == ['Null, The "Best" of 서울 (2023)', "NaN"]
+    assert state.movies["genres"].tolist() == [[], ["Sci-Fi", "Children"]]
+    assert state.movies["releaseYear"].tolist() == [2023, 0]
+    assert list(state.genre_flags) == ["Children", "Sci-Fi"]
+    assert state.user_ratings.toarray().tolist() == [[0.5, 4.5], [0, 4]]
 
 
 def test_no_dense_similarity_matrix_is_kept(dataset):

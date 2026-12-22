@@ -20,13 +20,13 @@ CATALOG = [
     ("When Harry Met Sally... (1989)", "Comedy|Romance", 10),
     ("Notting Hill (1999)", "Comedy|Romance", 8),
     ("Titanic (1997)", "Drama|Romance", 8),
-    ("Toy Story (1995)", "Animation|Children's|Comedy", 9),
-    ("Mulan (1998)", "Animation|Children's", 6),
+    ("Toy Story (1995)", "Animation|Children|Comedy", 9),
+    ("Mulan (1998)", "Animation|Children", 6),
     ("Shining, The (1980)", "Horror", 9),
     ("Scary Movie (2000)", "Comedy|Horror", 5),
     ("Chinatown (1974)", "Film-Noir|Mystery|Thriller", 7),
     ("Unforgiven (1992)", "Western", 6),
-    ("Mary Poppins (1964)", "Children's|Comedy|Musical", 6),
+    ("Mary Poppins (1964)", "Children|Comedy|Musical", 6),
     ("Dark Crystal, The (1982)", "Fantasy", 2),
     ("Shakedown (1950)", "Film-Noir", 0),
 ]
@@ -35,10 +35,10 @@ CATALOG = [
 @pytest.fixture(scope="module", autouse=True)
 def catalog(tmp_path_factory):
     folder = tmp_path_factory.mktemp("moods")
-    movies = [f"{i}::{title}::{genres}\n" for i, (title, genres, _) in enumerate(CATALOG, 1)]
-    (folder / "movies.dat").write_text("".join(movies), encoding="latin1")
-    (folder / "ratings.dat").write_text(
-        "".join(f"{user}::{i}::4::1\n" for i, (_, _, count) in enumerate(CATALOG, 1) for user in range(1, count + 1))
+    movies = [f'{i},"{title}",{genres}\n' for i, (title, genres, _) in enumerate(CATALOG, 1)]
+    (folder / "movies.csv").write_text("movieId,title,genres\n" + "".join(movies))
+    (folder / "ratings.csv").write_text(
+        "userId,movieId,rating\n" + "".join(f"{user},{i},4\n" for i, (_, _, count) in enumerate(CATALOG, 1) for user in range(1, count + 1))
     )
     recommender.set_model_state(recommender._load_artifacts(folder))
     yield
@@ -97,6 +97,14 @@ def test_exclusions_decades_and_titles():
         "Fast Times at Ridgemont High", "When Harry Met Sally...", "Shining, The", "Dark Crystal, The"}
     assert titles("the matrix") == ["Matrix, The"]
     assert titles("Good Will Hunting")[0] == "Good Will Hunting"
+
+
+@pytest.mark.parametrize("words, decade", [
+    ("90s", 1990), ("1920s", 1920), ("20s", 1920), ("2020s", 2020), ("2000s", 2000), ("00s", 2000), ("10s", 2010),
+    ("nineties", 1990), ("95s", None), ("2100s", None),
+])
+def test_decades(words, decade):
+    assert read_request(f"{words} comedy").decade == decade
 
 
 def test_word_list_uses_real_genres():

@@ -15,6 +15,7 @@ from api.security import verify_ml_service_key
 from model.recommender import (
     ModelLoadingError,
     ModelUnavailableError,
+    all_movies,
     get_model_state,
     hybrid_recommend,
     is_model_loading,
@@ -187,7 +188,7 @@ def recommend_profile(req: ProfileRecommendRequest):
 
 @app.get("/recommend/{user_id}", dependencies=[Depends(verify_ml_service_key)])
 def recommend(user_id: int = Path(..., gt=0)):
-    """Legacy MovieLens-1M dataset user recommendation endpoint."""
+    """Recommendations for a user of the MovieLens dataset, not an application user."""
     start = time.monotonic()
     try:
         raw = hybrid_recommend(user_id)
@@ -205,6 +206,19 @@ def recommend(user_id: int = Path(..., gt=0)):
         (time.monotonic() - start) * 1000,
     )
     return validated
+
+
+@app.get("/catalog", dependencies=[Depends(verify_ml_service_key)])
+def catalog():
+    """All movies of the model, so that Django can import exactly those that can be recommended."""
+    try:
+        raw = all_movies()
+    except ModelUnavailableError:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Recommendation model is currently unavailable.",
+        )
+    return _validate_output(_RECOMMENDATION_LIST_ADAPTER, raw, "catalog")
 
 
 @app.get("/search", dependencies=[Depends(verify_ml_service_key)])

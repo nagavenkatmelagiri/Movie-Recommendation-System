@@ -13,7 +13,7 @@ _GENRE_GROUPS = [
     ("action", {"Action": 1}),
     ("adventure adventures adventurous", {"Adventure": 1}),
     ("animation animated anime cartoon cartoons", {"Animation": 1}),
-    ("children child kid kids family|family friendly", {"Children's": 1, "Animation": 0.8}),
+    ("children child kid kids family|family friendly", {"Children": 1, "Animation": 0.8}),
     ("comedy comedies comedic", {"Comedy": 1}),
     ("crime crimes criminal criminals", {"Crime": 1}),
     ("documentary documentaries|true story|real life", {"Documentary": 1}),
@@ -33,9 +33,9 @@ _GENRE_GROUPS = [
     ("romcom romcoms|rom com", {"Romance": 1, "Comedy": 1}),
     ("charming", {"Romance": 1, "Comedy": 0.8}),
     ("heartwarming cozy cosy uplifting wholesome sweet|heart warming",
-     {"Children's": 1, "Animation": 1, "Romance": 0.9, "Musical": 0.8, "Comedy": 0.6}),
+     {"Children": 1, "Animation": 1, "Romance": 0.9, "Musical": 0.8, "Comedy": 0.6}),
     ("feelgood cheerful happy joyful lighthearted fun|feel good|light hearted|cheer me up",
-     {"Comedy": 1, "Musical": 0.8, "Animation": 0.8, "Children's": 0.8, "Romance": 0.6}),
+     {"Comedy": 1, "Musical": 0.8, "Animation": 0.8, "Children": 0.8, "Romance": 0.6}),
     ("sad emotional moving touching tearjerker cry crying tragic heartbreaking|tear jerker", {"Drama": 1, "Romance": 0.4}),
     ("scary creepy spooky terrifying frightening haunted ghost ghosts zombie zombies vampire vampires monster monsters slasher",
      {"Horror": 1}),
@@ -102,8 +102,12 @@ def words_of(text: str) -> list[str]:
 def _decade_of(word: str) -> int | None:
     if word in _DECADES:
         return _DECADES[word]
-    match = re.fullmatch(r"(?:19)?([2-9]0)s", word)
-    return 1900 + int(match[1]) if match else None
+    match = re.fullmatch(r"(19|20)?(\d0)s", word)
+    if not match:
+        return None
+    # "90s" is 1990 and "10s" is 2010
+    century = int(match[1] or (19 if match[2] >= "20" else 20))
+    return century * 100 + int(match[2])
 
 
 def read_request(prompt: str) -> MoodRequest:

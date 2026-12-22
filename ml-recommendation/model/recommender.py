@@ -15,6 +15,7 @@ from model.moods import GENERIC_WORDS, MoodRequest, read_request, words_of
 logger = logging.getLogger("ml_service.model")
 
 NEIGHBOURS = 10
+NO_GENRES = "(no genres listed)"
 
 
 class ModelUnavailableError(RuntimeError):
@@ -50,13 +51,13 @@ def _default_dataset_dir() -> Path:
     if configured:
         return Path(configured)
     base_dir = Path(__file__).resolve().parents[1]
-    return base_dir / "dataset" / "ml-1m"
+    return base_dir / "dataset" / "movielens-32m-selection"
 
 
 def _load_artifacts(dataset_dir: Path | None = None) -> RecommenderArtifacts:
     target_dir = dataset_dir or _default_dataset_dir()
-    ratings_path = target_dir / "ratings.dat"
-    movies_path = target_dir / "movies.dat"
+    ratings_path = target_dir / "ratings.csv"
+    movies_path = target_dir / "movies.csv"
 
     if not ratings_path.is_file() or not movies_path.is_file():
         raise ModelUnavailableError("Required recommendation dataset artifacts are unavailable.")
@@ -69,14 +70,9 @@ def _load_artifacts(dataset_dir: Path | None = None) -> RecommenderArtifacts:
 
 
 def _build_artifacts(ratings_path: Path, movies_path: Path) -> RecommenderArtifacts:
-    movies = pd.read_csv(
-        movies_path,
-        sep="::",
-        engine="python",
-        names=["movieId", "title", "genres"],
-        encoding="latin1",
-    )
-    movies["genres"] = movies["genres"].str.split("|")
+    # keep_default_na: a film may be called "Null" or "NaN"
+    movies = pd.read_csv(movies_path, usecols=["movieId", "title", "genres"], keep_default_na=False)
+    movies["genres"] = movies["genres"].map(lambda names: [g for g in names.split("|") if g and g != NO_GENRES])
     movies["genres_str"] = movies["genres"].str.join(" ")
     movies["releaseYear"] = (
         movies["title"]
@@ -86,16 +82,11 @@ def _build_artifacts(ratings_path: Path, movies_path: Path) -> RecommenderArtifa
     )
     movie_ids = movies["movieId"].to_numpy()
 
-    # Fields are separated by "::". Splitting on ":" and taking every other column
-    # lets pandas use its fast parser, which needs far less memory.
     ratings = pd.read_csv(
         ratings_path,
-        sep=":",
-        header=None,
-        usecols=[0, 2, 4],
-        dtype={0: np.int32, 2: np.int32, 4: np.float64},
+        usecols=["userId", "movieId", "rating"],
+        dtype={"userId": np.int32, "movieId": np.int32, "rating": np.float64},
     )
-    ratings.columns = ["userId", "movieId", "rating"]
 
     by_movie = ratings.groupby("movieId")["rating"]
     movie_average_ratings = by_movie.mean().round(1)
@@ -116,7 +107,7 @@ def _build_artifacts(ratings_path: Path, movies_path: Path) -> RecommenderArtifa
     # Mood search looks up genres and title words
     genre_flags = {
         genre: movies["genres"].map(lambda genres: genre in genres).to_numpy(dtype=float)
-        for genre in sorted(set(movies["genres"].explode()))
+        for genre in sorted({genre for genres in movies["genres"] for genre in genres})
     }
     title_vectorizer = CountVectorizer(analyzer=words_of, binary=True)
     title_words = title_vectorizer.fit_transform(movies["title"]).tocsc()
@@ -220,8 +211,14 @@ def _movie_records(state: RecommenderArtifacts, positions: Any) -> list[dict[str
     return result.to_dict(orient="records")
 
 
+def all_movies() -> list[dict[str, Any]]:
+    """Every movie that can be recommended. Django can fill its catalog from this."""
+    state = get_model_state()
+    return _movie_records(state, np.arange(len(state.movie_ids)))
+
+
 def hybrid_recommend(user_id: int, top_n: int = 10) -> list[dict[str, Any]]:
-    """Legacy MovieLens-1M dataset user recommendation by ML-1M userId."""
+    """Recommendations for a user of the MovieLens dataset (not an application user)."""
     state = get_model_state()
     row = int(np.searchsorted(state.user_ids, user_id))
     if row == len(state.user_ids) or state.user_ids[row] != user_id:

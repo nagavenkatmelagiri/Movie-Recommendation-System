@@ -11,10 +11,10 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 # Normally the dataset is mounted when the container starts. Free hosting has no disk to mount, so
-# there the build downloads it. Keep such an image private: the licence forbids redistribution.
+# there the build downloads it and makes the selection. It never becomes part of the repository.
 ARG FETCH_MOVIELENS=false
 COPY fetch_movielens.py .
-RUN if [ "$FETCH_MOVIELENS" = "true" ]; then python fetch_movielens.py dataset/ml-1m; fi
+RUN if [ "$FETCH_MOVIELENS" = "true" ]; then python fetch_movielens.py; fi
 
 # Copy source code, never the dataset (see .dockerignore)
 COPY . .

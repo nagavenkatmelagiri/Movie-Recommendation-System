@@ -26,22 +26,15 @@ def reset_state_and_env(monkeypatch):
 def sample_model_state():
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp_path = Path(tmpdir)
-        (tmp_path / "movies.dat").write_text(
-            "1::Toy Story (1995)::Animation|Children's|Comedy\n"
-            "2::Jumanji (1995)::Adventure|Children's|Fantasy\n"
-            "3::Heat (1995)::Action|Crime|Thriller\n"
-            "4::Blade Runner (1982)::Sci-Fi|Thriller\n"
-            "5::Unrated Indie Film (1999)::Drama\n",
-            encoding="latin1",
+        (tmp_path / "movies.csv").write_text(
+            "movieId,title,genres\n"
+            "1,Toy Story (1995),Animation|Children|Comedy\n"
+            "2,Jumanji (1995),Adventure|Children|Fantasy\n"
+            "3,Heat (1995),Action|Crime|Thriller\n"
+            "4,Blade Runner (1982),Sci-Fi|Thriller\n"
+            "5,Unrated Indie Film (1999),Drama\n"
         )
-        (tmp_path / "ratings.dat").write_text(
-            "1::1::5::978300760\n"
-            "1::2::4::978302109\n"
-            "2::1::5::978301968\n"
-            "2::3::5::978300275\n"
-            "2::4::4::978300719\n",
-            encoding="latin1",
-        )
+        (tmp_path / "ratings.csv").write_text("userId,movieId,rating\n1,1,5\n1,2,4\n2,1,5\n2,3,5\n2,4,4\n")
         state = recommender._load_artifacts(dataset_dir=tmp_path)
         recommender.set_model_state(state)
         yield state
@@ -269,9 +262,9 @@ def test_model_loads_in_background_at_startup(sample_model_state, monkeypatch):
 
 @pytest.mark.parametrize("ratings", [None, "not a ratings file"])
 def test_missing_or_damaged_dataset_is_reported_as_unavailable(client, tmp_path, monkeypatch, ratings):
-    (tmp_path / "movies.dat").write_text("1::Toy Story (1995)::Comedy\n", encoding="latin1")
+    (tmp_path / "movies.csv").write_text("movieId,title,genres\n1,Toy Story (1995),Comedy\n")
     if ratings:
-        (tmp_path / "ratings.dat").write_text(ratings, encoding="latin1")
+        (tmp_path / "ratings.csv").write_text(ratings)
     monkeypatch.setenv("ML_DATASET_DIR", str(tmp_path))
     resp = client.get("/search?q=toy", headers=_auth_headers())
     assert resp.status_code == 503
@@ -288,3 +281,16 @@ def test_only_the_health_check_works_without_the_key(client):
             assert client.request(method, path).status_code == expected, path
     for path in ("/docs", "/redoc", "/openapi.json"):
         assert client.get(path, headers=_auth_headers()).status_code == 404
+
+
+def test_catalog_lists_every_movie_of_the_model(client, sample_model_state):
+    assert client.get("/catalog").status_code == 401
+    resp = client.get("/catalog", headers=_auth_headers())
+    assert resp.status_code == 200
+    assert [movie["movieId"] for movie in resp.json()] == [1, 2, 3, 4, 5]
+    assert resp.json()[0]["genres"] == ["Animation", "Children", "Comedy"]
+
+
+def test_catalog_without_a_model_is_unavailable(client, monkeypatch, tmp_path):
+    monkeypatch.setenv("ML_DATASET_DIR", str(tmp_path))
+    assert client.get("/catalog", headers=_auth_headers()).status_code == 503

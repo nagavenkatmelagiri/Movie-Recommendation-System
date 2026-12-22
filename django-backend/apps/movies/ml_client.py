@@ -5,6 +5,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
 from typing import Any
 
 from django.conf import settings
@@ -147,14 +148,32 @@ def _validate_ml_items(payload: Any) -> list[dict[str, Any]]:
     return validated
 
 
+def _validate_catalog(payload: Any) -> list[dict[str, Any]]:
+    def is_movie(item: Any) -> bool:
+        return (
+            isinstance(item, dict)
+            and _is_valid_positive_int(item.get('movieId'))
+            and isinstance(item.get('title'), str)
+            and isinstance(item.get('genres'), list)
+            and all(isinstance(genre, str) for genre in item['genres'])
+        )
+
+    if not isinstance(payload, list) or not all(is_movie(item) for item in payload):
+        raise MLServiceBadResponseError('Upstream ML catalog has an unexpected format.')
+    return payload
+
+
 def _request_json(
     method: str,
     path: str,
     category: str,
     query_params: dict[str, Any] | None = None,
     json_body: dict[str, Any] | None = None,
+    validate: Callable[[Any], list[dict[str, Any]]] = _validate_ml_items,
+    min_timeout: float = 0,
 ) -> list[dict[str, Any]]:
     base_url, api_key, timeout = _get_config()
+    timeout = max(timeout, min_timeout)
     url = f'{base_url}{path}'
     if query_params:
         url = f'{url}?{urllib.parse.urlencode(query_params)}'
@@ -214,7 +233,7 @@ def _request_json(
         )
         raise _error_or_waking_up(MLServiceBadResponseError('Upstream ML service returned invalid JSON.'))
 
-    validated = _validate_ml_items(parsed)
+    validated = validate(parsed)
     duration_ms = (time.monotonic() - start) * 1000
     logger.info(
         'ml_client category=%s outcome=success upstream_status=%s count=%d duration_ms=%.2f',
@@ -242,6 +261,11 @@ def get_profile_recommendations(
         category='ml.recommend_profile',
         json_body={'ratings': ratings_payload, 'top_n': int(top_n)},
     )
+
+
+def get_catalog() -> list[dict[str, Any]]:
+    """All movies that the service can recommend: movieId (MovieLens), title and genres."""
+    return _request_json('GET', '/catalog', category='ml.catalog', validate=_validate_catalog, min_timeout=60)
 
 
 def search_movies(query: str, limit: int = 30) -> list[dict[str, Any]]:

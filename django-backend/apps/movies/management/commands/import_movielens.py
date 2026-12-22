@@ -1,68 +1,81 @@
-import hashlib
-import html
-import io
+import csv
 import re
-import tempfile
-import urllib.request
-import zipfile
 from pathlib import Path
 
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
+from django.db.models import F, Value
+from django.db.models.functions import Replace
 
+from apps.movies.ml_client import MLServiceError, get_catalog
 from apps.movies.models import Movie
 
-DEFAULT_DATASET_DIR = settings.BASE_DIR.parent / 'ml-recommendation' / 'dataset' / 'ml-1m'
-DOWNLOAD_URL = 'https://files.grouplens.org/datasets/movielens/ml-1m.zip'
-# The same archive as in ml-recommendation/fetch_movielens.py
-DOWNLOAD_SHA256 = 'a6898adb50b9ca05aa231689da44c217cb524e7ebd39d264c56e2832f2c54e20'
+DEFAULT_DATASET_DIR = settings.BASE_DIR.parent / 'ml-recommendation' / 'dataset' / 'movielens-32m-selection'
+NO_GENRES = '(no genres listed)'
 YEAR_PATTERN = re.compile(r'\((\d{4})\)\s*$')
+MAX_TITLE = Movie._meta.get_field('title').max_length
 
 
-def download_movies_file(folder):
-    """Save movies.dat from the official archive, or raise CommandError. Nothing else is kept."""
+def read_movies_file(path):
+    """The rows of a MovieLens movies.csv as (MovieLens ID, title, genres), and where each one is."""
+    with path.open(encoding='utf-8-sig', newline='') as file:
+        reader = csv.DictReader(file)
+        if not {'movieId', 'title', 'genres'} <= set(reader.fieldnames or ()):
+            raise CommandError(f'{path.name} is not a MovieLens movies.csv: it needs movieId, title and genres.')
+        for row in reader:
+            yield f'{path.name} line {reader.line_num}', row['movieId'], row['title'], row['genres']
+
+
+def read_ml_service():
+    """The same rows from the recommendation service, which knows exactly the movies it can recommend."""
     try:
-        with urllib.request.urlopen(DOWNLOAD_URL, timeout=60) as response:
-            data = response.read(20_000_000)
-    except OSError as exc:
-        raise CommandError(f'MovieLens could not be downloaded from GroupLens: {exc}') from exc
-    if hashlib.sha256(data).hexdigest() != DOWNLOAD_SHA256:
-        raise CommandError('The downloaded file is not the expected MovieLens 1M archive.')
-    with zipfile.ZipFile(io.BytesIO(data)) as archive:
-        (Path(folder) / 'movies.dat').write_bytes(archive.read('ml-1m/movies.dat'))
+        movies = get_catalog()
+    except MLServiceError as exc:
+        raise CommandError(f'The movies could not be read from the recommendation service: {exc}') from exc
+    for number, movie in enumerate(movies, start=1):
+        yield f'Movie {number} of the service', str(movie['movieId']), movie['title'], '|'.join(movie['genres'])
 
 
-def read_movielens_movies(path):
-    """Parse movies.dat (latin-1, `id::title (year)::Genre|Genre`) and reject anything malformed."""
-    movies = {}
-    # Split on \n only: str.splitlines() would also split on latin-1 control characters.
-    for number, line in enumerate(path.read_bytes().decode('latin-1').split('\n'), start=1):
-        line = line.strip()
-        if not line:
-            continue
-        parts = line.split('::')
-        year = YEAR_PATTERN.search(parts[1]) if len(parts) == 3 else None
-        if not year or not re.fullmatch(r'[0-9]+', parts[0]) or int(parts[0]) < 1:
-            raise CommandError(f'{path.name} line {number} is not in the MovieLens 1M format.')
-        movielens_id = int(parts[0])
+def build_movies(rows):
+    """Movies by MovieLens ID, and the titles without a year. Raises CommandError for anything malformed."""
+    movies, without_year = {}, []
+    for place, movielens_id, title, genres in rows:
+        title = (title or '').strip()
+        if not re.fullmatch(r'[1-9][0-9]*', movielens_id or '') or not title or genres is None or len(title) > MAX_TITLE:
+            raise CommandError(f'{place} is not in the MovieLens format.')
+        movielens_id = int(movielens_id)
         if movielens_id in movies:
-            raise CommandError(f'{path.name} line {number} repeats MovieLens ID {movielens_id}.')
+            raise CommandError(f'{place} repeats MovieLens ID {movielens_id}.')
+        year = YEAR_PATTERN.search(title)
+        if not year:
+            without_year.append(title)
+            continue
+        genres = genres.strip()
         movies[movielens_id] = Movie(
             movielens_id=movielens_id,
-            title=html.unescape(parts[1]).strip(),
-            genre=parts[2].strip() or None,
+            title=title,
+            genre=genres if genres and genres != NO_GENRES else None,
             release_year=int(year.group(1)),
         )
     if not movies:
-        raise CommandError(f'{path.name} contains no movies.')
-    return movies
+        raise CommandError('The dataset contains no movies.')
+    return movies, without_year
+
+
+def words_of(title):
+    return set(re.findall(r'\w+', YEAR_PATTERN.sub('', title).casefold())) - {'a', 'an', 'and', 'of', 'the'}
+
+
+def shortened(items):
+    return ', '.join(items[:10]) + (f' and {len(items) - 10} more' if len(items) > 10 else '')
 
 
 class Command(BaseCommand):
     help = (
-        'Add the MovieLens 1M movies to the catalog. Safe to rerun: movies are matched on '
-        'movielens_id, only an empty genre is filled in, and nothing is deleted. '
+        'Add the MovieLens movies to the catalog. Safe to rerun: movies are matched on movielens_id, '
+        "nothing is deleted, and little changes in existing movies: an empty genre is filled in, a film that "
+        'has a new MovieLens ID gets it, and the genre "Children\'s" of older datasets becomes "Children". '
         'MovieLens users and ratings are not imported.'
     )
 
@@ -70,11 +83,11 @@ class Command(BaseCommand):
         parser.add_argument(
             '--path',
             default=str(DEFAULT_DATASET_DIR),
-            help='Folder that contains movies.dat (default: %(default)s)',
+            help='Folder that contains movies.csv (default: %(default)s)',
         )
         parser.add_argument(
-            '--download', action='store_true',
-            help='Get movies.dat from GroupLens instead of a folder. It is deleted after the import.',
+            '--from-ml-service', action='store_true',
+            help='Get the movies from the running recommendation service instead of a folder.',
         )
         parser.add_argument(
             '--if-empty', action='store_true',
@@ -86,54 +99,79 @@ class Command(BaseCommand):
         if options['if_empty'] and Movie.objects.filter(movielens_id__isnull=False).exists():
             self.stdout.write('The catalog already has MovieLens movies.')
             return
-        if options['download']:
-            with tempfile.TemporaryDirectory() as folder:
-                download_movies_file(folder)
-                self.import_movies(folder, options)
+        if options['from_ml_service']:
+            rows = read_ml_service()
         else:
-            self.import_movies(options['path'], options)
-
-    def import_movies(self, folder, options):
-        path = Path(folder) / 'movies.dat'
-        if not path.is_file():
-            raise CommandError(
-                f'MovieLens file not found: {path}\n'
-                'Download MovieLens 1M (see ml-recommendation/README.md) or pass its folder with --path.'
-            )
-        dataset = read_movielens_movies(path)
+            path = Path(options['path']) / 'movies.csv'
+            if not path.is_file():
+                raise CommandError(
+                    f'MovieLens file not found: {path}\n'
+                    'Make it with ml-recommendation/fetch_movielens.py or pass its folder with --path.'
+                )
+            rows = read_movies_file(path)
+        dataset, without_year = build_movies(rows)
 
         with transaction.atomic():
             existing = {
                 movie.movielens_id: movie
                 for movie in Movie.objects.select_for_update().filter(movielens_id__in=dataset)
             }
-            to_create = [movie for ml_id, movie in dataset.items() if ml_id not in existing]
+            to_create = {ml_id: movie for ml_id, movie in dataset.items() if ml_id not in existing}
+            # Newer datasets give a few films another ID. They are recognised by title and year.
+            new_ids = {(movie.title.casefold(), movie.release_year): ml_id for ml_id, movie in to_create.items()}
+            moved = []
+            for movie in Movie.objects.filter(movielens_id__isnull=False).exclude(movielens_id__in=dataset):
+                new_id = new_ids.pop((movie.title.casefold(), movie.release_year), None)
+                if new_id:
+                    movie.movielens_id = new_id
+                    del to_create[new_id]
+                    moved.append(movie)
             to_update = []
             for ml_id, movie in existing.items():
                 if not movie.genre and dataset[ml_id].genre:
                     movie.genre = dataset[ml_id].genre
                     to_update.append(movie)
+            renamed = Movie.objects.filter(genre__contains="Children's")
+            renamed_count = renamed.count()
 
-            new_keys = {(movie.title.casefold(), movie.release_year) for movie in to_create}
             same_title = [
                 f'#{movie_id} {title}'
                 for movie_id, title, year in Movie.objects.filter(movielens_id__isnull=True).values_list(
                     'movie_id', 'title', 'release_year'
                 )
-                if (title.casefold(), year) in new_keys
+                if (title.casefold(), year) in new_ids
             ]
+            other_film = [
+                f'#{movie.movie_id} {movie.title} (now {dataset[ml_id].title})'
+                for ml_id, movie in existing.items()
+                if not words_of(movie.title) & words_of(dataset[ml_id].title)
+            ]
+            not_in_dataset = Movie.objects.filter(movielens_id__isnull=False).exclude(movielens_id__in=dataset).count() - len(moved)
 
             if not options['dry_run']:
-                Movie.objects.bulk_create(to_create, batch_size=1000)
+                Movie.objects.bulk_create(to_create.values(), batch_size=1000)
                 Movie.objects.bulk_update(to_update, ['genre'], batch_size=1000)
+                Movie.objects.bulk_update(moved, ['movielens_id'], batch_size=1000)
+                renamed.update(genre=Replace(F('genre'), Value("Children's"), Value('Children')))
 
-        if same_title:
-            self.stderr.write(self.style.WARNING(
-                f'{len(same_title)} existing movie(s) have the same title and year but no MovieLens ID, '
-                f'so the catalog lists both: {", ".join(same_title[:10])}'
-            ))
+        for items, meaning in (
+            (without_year, 'movie(s) have no year in the title and were left out'),
+            (same_title, 'existing movie(s) without a MovieLens ID have the same title and year as a new one, so the catalog lists both'),
+            (other_film, 'existing movie(s) have a title unlike the one MovieLens has for their ID; please check them'),
+        ):
+            if items:
+                self.stderr.write(self.style.WARNING(f'{len(items)} {meaning}: {shortened(items)}'))
+        if not_in_dataset:
+            self.stdout.write(
+                f'{not_in_dataset} existing MovieLens movie(s) are not in this dataset. They stay in the catalog, '
+                'but are not recommended.'
+            )
+        if moved:
+            self.stdout.write(f'{len(moved)} existing movie(s) got the new ID that MovieLens gives them.')
+        if renamed_count:
+            self.stdout.write(f'Genre "Children\'s" renamed to "Children": {renamed_count} movie(s).')
         prefix = 'Dry run, nothing saved. ' if options['dry_run'] else ''
         self.stdout.write(self.style.SUCCESS(
             f'{prefix}Read {len(dataset)} movies: created {len(to_create)}, updated {len(to_update)}, '
-            f'skipped {len(dataset) - len(to_create) - len(to_update)}.'
+            f'skipped {len(dataset) - len(to_create) - len(to_update) - len(moved)}.'
         ))

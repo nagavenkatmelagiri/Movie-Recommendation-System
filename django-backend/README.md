@@ -38,10 +38,12 @@ python manage.py import_movielens
 python manage.py test
 ```
 
-**Importing movies** needs `movies.dat`; see `ml-recommendation/README.md`. Movies are matched on
-`movielens_id`, so the command can be rerun safely. It adds missing movies, fills in an empty genre,
-and never deletes a movie or replaces a value that is already there. A movie an admin deleted is added
-again. Use `--path` if the dataset is in another folder, or `--download` to get it from GroupLens.
+**Importing movies** needs the dataset; see `ml-recommendation/README.md`. Movies are matched on
+`movielens_id`, so the command can be rerun safely. It adds missing movies, fills in an empty genre and
+never deletes a movie. When you move from an older MovieLens dataset, everything people added stays: the
+genre "Children's" becomes "Children", and a film that has a new MovieLens ID gets it. A movie an admin
+deleted is added again. Use `--path` if the dataset is in another folder, or `--from-ml-service` to get
+the movies from the running recommendation service.
 
 **In production**, Gunicorn runs the API with `gunicorn.conf.py` (Linux and macOS only) and
 WhiteNoise serves the files of the Django admin after `python manage.py collectstatic`. The

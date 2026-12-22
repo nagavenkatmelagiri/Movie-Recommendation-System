@@ -13,10 +13,12 @@ import sys
 import tempfile
 import time
 import urllib.request
+from io import StringIO
 from pathlib import Path
 
 from django.conf import settings
 from django.core.cache import cache
+from django.core.management import call_command
 from django.test import override_settings
 from rest_framework.test import APITestCase
 
@@ -48,11 +50,12 @@ def _ml_python():
 def _write_dataset(folder):
     rng = random.Random(3)
     movies = [(i, f'Film {i} ({1950 + i % 50})', '|'.join(rng.sample(GENRES, 2))) for i in range(1, MOVIES + 1)]
-    (folder / 'movies.dat').write_text(''.join(f'{i}::{t}::{g}\n' for i, t, g in movies), encoding='latin-1')
-    with (folder / 'ratings.dat').open('w') as out:
+    (folder / 'movies.csv').write_text('movieId,title,genres\n' + ''.join(f'{i},{t},{g}\n' for i, t, g in movies))
+    with (folder / 'ratings.csv').open('w') as out:
+        out.write('userId,movieId,rating\n')
         for user in range(1, 301):
             for movie in rng.sample(range(1, MOVIES + 1), 100):
-                out.write(f'{user}::{movie}::{rng.randint(1, 5)}::978300760\n')
+                out.write(f'{user},{movie},{rng.randint(1, 10) / 2}\n')
     return movies
 
 
@@ -123,6 +126,13 @@ class LiveMLServiceTests(APITestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(len(resp.data), 10)
         self.assertTrue(all(item['movielensId'] > 1000 for item in resp.data))
+
+    def test_4_the_catalog_can_be_imported_from_the_service(self):
+        self._wait_until_ready()
+        Movie.objects.filter(movielens_id__gt=10).delete()
+        call_command('import_movielens', '--from-ml-service', stdout=StringIO())
+        self.assertEqual(
+            list(Movie.objects.order_by('movielens_id').values_list('movielens_id', 'title', 'genre')), self.movies)
 
     def test_3_mood_search_and_title_search(self):
         self._wait_until_ready()

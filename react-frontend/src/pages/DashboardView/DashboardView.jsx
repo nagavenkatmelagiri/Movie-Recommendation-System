@@ -1,15 +1,17 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import AiMoodRecommender from "../../components/AiMoodRecommender/AiMoodRecommender";
 import FilmArt, { usePoster } from "../../components/Common/FilmArt";
 import Icon from "../../components/Common/Icon";
 import LoadError from "../../components/Common/LoadError";
 import MovieCard from "../../components/Common/MovieCard";
+import WarmUpNotice from "../../components/Common/WarmUpNotice";
 import MovieDetailModal from "../../components/MovieDetailModal/MovieDetailModal";
 import { extractApiErrorMessage } from "../../services/apiConfig";
 import { displayTitle, formatAverageRating, formatQuickAddMessage, splitGenres } from "../../services/displayHelpers";
 import { getTrendingMovies } from "../../services/movieService";
 import { getRatingHistory } from "../../services/ratingService";
 import { getPersonalizedRecommendations } from "../../services/recommendationService";
+import { retryWhileWarmingUp } from "../../services/warmUp";
 import { quickAddWatchlist } from "../../services/watchlistService";
 
 /** Shown in place of the picks. A failed request must not look like an account with no ratings. */
@@ -23,6 +25,8 @@ export default function DashboardView({ userId, onWatchlistAdded }) {
   const [recommendations, setRecommendations] = useState([]);
   const [recsError, setRecsError] = useState("");
   const [recsLoading, setRecsLoading] = useState(false);
+  const [recsWaking, setRecsWaking] = useState(false);
+  const recsRequest = useRef(null);
   const [trending, setTrending] = useState([]);
   const [trendingError, setTrendingError] = useState("");
   const [history, setHistory] = useState([]);
@@ -37,20 +41,31 @@ export default function DashboardView({ userId, onWatchlistAdded }) {
 
   const normalizedUserId = Number(userId) || 0;
 
-  const loadRecommendations = async () => {
+  // `onFirstAnswer` gets the picks, or an empty list when they fail or take longer
+  const loadRecommendations = async (onFirstAnswer) => {
+    recsRequest.current?.abort();
+    const { signal } = (recsRequest.current = new AbortController());
     setRecsLoading(true);
     setRecsError("");
+    let recs = [];
+    let message = "";
     try {
-      const recs = await getPersonalizedRecommendations(normalizedUserId);
-      setRecommendations(recs);
-      return recs;
+      recs = await retryWhileWarmingUp(() => getPersonalizedRecommendations(normalizedUserId, { signal }), {
+        signal,
+        onWaiting: () => {
+          setRecsWaking(true);
+          onFirstAnswer?.([]);
+        },
+      });
     } catch (err) {
-      setRecommendations([]);
-      setRecsError(extractApiErrorMessage(err, "Your picks could not be loaded."));
-      return [];
-    } finally {
-      setRecsLoading(false);
+      message = extractApiErrorMessage(err, "Your picks could not be loaded.");
     }
+    if (signal.aborted) return;
+    setRecommendations(recs);
+    setRecsError(message);
+    setRecsLoading(false);
+    setRecsWaking(false);
+    onFirstAnswer?.(recs);
   };
 
   const loadTrending = async () => {
@@ -81,12 +96,16 @@ export default function DashboardView({ userId, onWatchlistAdded }) {
     }
     setLoading(true);
 
-    const p1 = loadRecommendations();
-    Promise.all([p1, loadTrending(), loadHistory()]).then(([recs, trend]) => {
+    const firstPicks = new Promise((resolve) => loadRecommendations(resolve));
+    Promise.all([firstPicks, loadTrending(), loadHistory()]).then(([recs, trend]) => {
       const topPick = recs.length > 0 ? recs[0] : trend.length > 0 ? trend[0] : null;
       setHeroMovie(topPick);
       setLoading(false);
     });
+    return () => {
+      recsRequest.current?.abort();
+      setRecsWaking(false);
+    };
   }, [normalizedUserId]);
 
   const handleHeroQuickAdd = async () => {
@@ -151,6 +170,7 @@ export default function DashboardView({ userId, onWatchlistAdded }) {
 
       <section className="dashboard-section">
         <h2>Top Picks For You</h2>
+        <WarmUpNotice visible={recsWaking} />
         {recommendations.length > 0 ? (
           <div className="movie-grid">
             {recommendations.map((movie) => (
@@ -158,7 +178,7 @@ export default function DashboardView({ userId, onWatchlistAdded }) {
             ))}
           </div>
         ) : (
-          <NoPicksNotice error={recsError} loading={recsLoading} onRetry={loadRecommendations} />
+          !recsWaking && <NoPicksNotice error={recsError} loading={recsLoading} onRetry={() => loadRecommendations()} />
         )}
       </section>
 

@@ -673,6 +673,71 @@ test("F: waiting for a sleeping server is shared, explained and ends", async () 
   stop();
 });
 
+test("a request is repeated only while the recommendations are warming up", async () => {
+  const { isWarmingUp, retryWhileWarmingUp } = await import("../src/services/warmUp.js");
+  const answer = (status, detail) => Object.assign(new Error(String(status)), { response: { status, data: { detail } } });
+  const warming = () => answer(503, "Recommendations are warming up. This can take a minute or two, so please try again soon.");
+  assert.equal(isWarmingUp(warming()), true);
+
+  const page = Object.assign(new EventTarget(), { hidden: false });
+  const run = (answers, options = {}) => {
+    const seen = { calls: 0, atOnce: 0, mostAtOnce: 0, waits: 0 };
+    const controller = new AbortController();
+    const result = retryWhileWarmingUp(
+      async () => {
+        seen.calls += 1;
+        seen.atOnce += 1;
+        seen.mostAtOnce = Math.max(seen.mostAtOnce, seen.atOnce);
+        await new Promise((resolve) => setTimeout(resolve, 15));
+        seen.atOnce -= 1;
+        const next = answers[Math.min(seen.calls, answers.length) - 1];
+        if (next instanceof Error) throw next;
+        return next;
+      },
+      { signal: controller.signal, page, retryMs: 5, giveUpMs: 2000, onWaiting: () => (seen.waits += 1), ...options }
+    );
+    return { result, seen, controller };
+  };
+  const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  const works = run([warming(), warming(), ["film"]]);
+  assert.deepEqual(await works.result, ["film"]);
+  assert.deepEqual(works.seen, { calls: 3, atOnce: 0, mostAtOnce: 1, waits: 1 });
+
+  const never = run([warming()], { giveUpMs: 60 });
+  await assert.rejects(never.result, isWarmingUp);
+  assert.ok(never.seen.calls > 1);
+
+  for (const fault of [
+    answer(500, "ML recommendation service error."),
+    answer(502, "Invalid response from ML recommendation service."),
+    answer(503, "ML recommendation service is not configured."),
+    new Error("Network Error"),
+  ]) {
+    const failed = run([fault]);
+    await assert.rejects(failed.result, fault);
+    assert.deepEqual([failed.seen.calls, failed.seen.waits], [1, 0]);
+  }
+  const later = run([warming(), answer(500, "ML recommendation service error.")]);
+  await assert.rejects(later.result, /500/);
+  assert.equal(later.seen.calls, 2);
+
+  const left = run([warming()], { retryMs: 200 });
+  await pause(60);
+  left.controller.abort();
+  await assert.rejects(left.result, { name: "AbortError" });
+  assert.equal(left.seen.calls, 1);
+
+  // A hidden tab waits, and that time doesn't count towards giving up
+  page.hidden = true;
+  const hidden = run([warming(), warming(), ["film"]], { giveUpMs: 100 });
+  await pause(250);
+  assert.equal(hidden.seen.calls, 1);
+  page.hidden = false;
+  page.dispatchEvent(new Event("visibilitychange"));
+  assert.deepEqual(await hidden.result, ["film"]);
+});
+
 test("F: the static site on Render sends the same security policy as nginx", async () => {
   const { readFileSync } = await import("node:fs");
   const read = (file) => readFileSync(new URL(`../../${file}`, import.meta.url), "utf8");

@@ -1,8 +1,10 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { extractApiErrorMessage } from "../../services/apiConfig";
 import { formatMatchBadge } from "../../services/displayHelpers";
 import { getAiRecommendations } from "../../services/recommendationService";
+import { retryWhileWarmingUp } from "../../services/warmUp";
 import MovieCard from "../Common/MovieCard";
+import WarmUpNotice from "../Common/WarmUpNotice";
 
 const MOOD_PRESETS = [
   { id: "scifi", label: "Mind-bending sci-fi", prompt: "mind-bending sci-fi thriller with plot twists" },
@@ -18,20 +20,35 @@ export default function AiMoodRecommender({ onSelectMovie }) {
   const [aiMatches, setAiMatches] = useState([]);
   const [aiError, setAiError] = useState("");
   const [activePreset, setActivePreset] = useState(null);
+  const [waking, setWaking] = useState(false);
+  const request = useRef(null);
+
+  useEffect(() => () => request.current?.abort(), []);
 
   const search = async (text) => {
     const query = text.trim();
     if (!query) return;
+    // A new search replaces the one before
+    request.current?.abort();
+    const { signal } = (request.current = new AbortController());
     setIsSearching(true);
+    setWaking(false);
     setAiError("");
+    let matches = [];
+    let message = "";
     try {
-      setAiMatches(await getAiRecommendations(query, 8));
+      matches = await retryWhileWarmingUp(() => getAiRecommendations(query, 8, { signal }), {
+        signal,
+        onWaiting: () => setWaking(true),
+      });
     } catch (err) {
-      setAiMatches([]);
-      setAiError(extractApiErrorMessage(err, "Recommendation service is currently unavailable."));
-    } finally {
-      setIsSearching(false);
+      message = extractApiErrorMessage(err, "Recommendation service is currently unavailable.");
     }
+    if (signal.aborted) return;
+    setAiMatches(matches);
+    setAiError(message);
+    setIsSearching(false);
+    setWaking(false);
   };
 
   const choosePreset = (preset) => {
@@ -61,8 +78,8 @@ export default function AiMoodRecommender({ onSelectMovie }) {
             setActivePreset(null);
           }}
         />
-        <button type="submit" className="btn btn-primary" disabled={isSearching}>
-          {isSearching ? "Finding Movies..." : "Find Movies"}
+        <button type="submit" className="btn btn-primary" disabled={isSearching && !waking}>
+          {isSearching && !waking ? "Finding Movies..." : "Find Movies"}
         </button>
       </form>
       <div className="chips">
@@ -79,6 +96,7 @@ export default function AiMoodRecommender({ onSelectMovie }) {
         ))}
       </div>
 
+      <WarmUpNotice visible={waking} />
       {aiMatches.length > 0 && (
         <div className="mood-results">
           <h3>

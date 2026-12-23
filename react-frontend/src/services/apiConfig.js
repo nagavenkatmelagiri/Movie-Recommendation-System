@@ -69,6 +69,8 @@ api.interceptors.request.use(
 api.interceptors.response.use(
   (response) => response,
   async (error) => {
+    if (axios.isCancel(error)) return Promise.reject(error); // stopped by the page itself
+
     const originalRequest = error?.config;
     const status = error?.response?.status;
 

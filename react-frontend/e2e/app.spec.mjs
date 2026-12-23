@@ -679,6 +679,80 @@ test("recommendations and mood search come from the real service", async ({ page
   await expect(page.locator(".ai-match-badge").first()).toHaveText("Popular pick");
 });
 
+const WAKING = "Waking up the recommendations. This can take a minute or two.";
+
+/** The first `times` answers to `path` say that the service is warming up. Returns the times of all requests. */
+async function warmUp(page, path, times) {
+  const requests = [];
+  await page.route(path, (route) => {
+    if (route.request().method() === "OPTIONS") return route.continue();
+    requests.push(Date.now());
+    if (requests.length > times) return route.continue();
+    return route.fulfill({
+      status: 503,
+      headers: { "Access-Control-Allow-Origin": "*" },
+      json: { detail: "Recommendations are warming up. This can take a minute or two, so please try again soon." },
+    });
+  });
+  return requests;
+}
+
+test("picks and mood search load by themselves once the recommendations are awake", async ({ page, request }) => {
+  const user = await createUser(request, "Waker");
+  // One rated film, so that there is a trending film to show at the top
+  const movie = await findMovie(request, "The Matrix");
+  await user.post("/ratings", { score: 5, movie: { movieId: movie.movieId } });
+  await page.clock.install();
+  const picks = await warmUp(page, `${API}/ml/${user.userId}`, 2);
+  await signIn(page, user.email);
+  await expect(page.getByText(WAKING)).toBeVisible();
+  // The rest of the page doesn't wait
+  await expect(page.locator(".hero")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
+  await expect.poll(() => picks.length).toBe(1);
+  await page.clock.runFor(10500);
+  await expect.poll(() => picks.length).toBe(2);
+  await expect(page.getByText(WAKING)).toBeVisible();
+  await page.clock.runFor(10500);
+  await expect(page.getByText(WAKING)).toHaveCount(0);
+  await expect.poll(() => picks.length).toBe(3);
+  await page.clock.runFor(30000);
+  expect(picks).toHaveLength(3);
+
+  const mood = await warmUp(page, `${API}/ml/ai-recommend`, 1);
+  await page.getByRole("button", { name: "Romance" }).click();
+  await expect(page.getByText(WAKING)).toBeVisible();
+  await page.clock.runFor(10500);
+  await expect(page.locator(".ai-movie-card").first()).toBeVisible();
+  expect(mood).toHaveLength(2);
+});
+
+test("waiting for the recommendations stops after three minutes, or when the page is left", async ({ page, request }) => {
+  const user = await createUser(request, "Sleeper");
+  await page.clock.install();
+  const picks = await warmUp(page, `${API}/ml/${user.userId}`, 1000);
+  await signIn(page, user.email);
+  await expect(page.getByText(WAKING)).toBeVisible();
+  for (let i = 0; i < 25 && (await page.getByRole("button", { name: "Try again" }).count()) === 0; i += 1) {
+    const before = picks.length;
+    await page.clock.runFor(10500);
+    await expect.poll(() => picks.length).toBe(before + 1);
+    await page.waitForTimeout(50);
+  }
+  await expect(page.getByText(/Recommendations are warming up/)).toBeVisible();
+  await expect(page.getByText(WAKING)).toHaveCount(0);
+  expect(picks.length).toBeGreaterThan(15);
+  expect(picks.length).toBeLessThan(21);
+
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByText(WAKING)).toBeVisible();
+  const asked = picks.length;
+  await page.getByRole("link", { name: "My Watchlist" }).click();
+  await expect(page.getByRole("heading", { name: "Top Picks For You" })).toHaveCount(0);
+  await page.clock.runFor(60000);
+  expect(picks).toHaveLength(asked);
+});
+
 test("when recommendations are down, the dashboard says so and recovers", async ({ page, request }) => {
   const user = await createUser(request, "Patient");
   const movie = await findMovie(request, "The Matrix");

@@ -3,18 +3,20 @@
 This guide uses only free plans and needs no payment card. **Never add a card at Render or Neon**:
 without one, neither can charge you. If you reach a free limit, the site pauses instead.
 
-| Part | Where | Free limits (read on 22 December 2026) |
+| Part | Where | Free limits (read on 23 December 2026) |
 |---|---|---|
-| Website | Render static site | Shares the monthly bandwidth |
-| Django | Render web service | 512 MB of memory; sleeps after 15 minutes without visitors |
+| Website | Render static site | Shares 5 GB of outbound traffic a month with the other two |
+| Django | Render web service | 512 MB of memory and a tenth of a processor; sleeps after 15 minutes without visitors |
 | Recommendations | Render web service | The same |
-| Database | Neon Postgres | 1 GB; 100 compute hours a month; sleeps after 5 minutes |
+| Database | Neon Postgres | 1 GB; 100 compute hours and 5 GB of traffic a month; sleeps after 5 minutes |
 
 The two Render web services share 750 running hours a month and there are 500 build minutes.
 
 **What visitors notice:** after a quiet period, the first visit takes a minute or two, and the site says
 that the server is waking up. Recommendations can take a little longer and say "warming up". Don't use
 a service that keeps the site awake: both services would then use up the 750 hours in about 15 days.
+
+Profile photos are kept in the database, about 20 KB each, so they need no disk.
 
 ## Before you start: the MovieLens licence
 
@@ -41,8 +43,8 @@ pushed first.
 2. Create a project named `moviezone`. For the region, choose **AWS Asia Pacific (Singapore)**, which is
    near the Render services. (To use another region, change both `region:` lines in `render.yaml`
    before step 3. A region can't be changed later.)
-3. Open the settings of the project's compute and set the maximum size to **0.25 CU**, so that the
-   monthly hours last longest.
+3. Choose the branch in the menu at the top of the sidebar, open **Postgres database > Computes**, click
+   **Edit**, and set the maximum size to **0.25 CU**. The monthly hours then last for 400 hours of use.
 4. Click **Connect**, turn **Connection pooling** off, and copy the connection string. It starts with
    `postgresql://`. It contains the database password: don't share it or save it in the project.
 
@@ -132,12 +134,12 @@ exact address of `moviezone-api`, then sync the Blueprint.
 
 ## Sources
 
-Read on 22 December 2026. Free plans change, so check them again before you start.
+Read on 23 December 2026. Free plans change, so check them again before you start.
 
 - https://render.com/docs/free and https://render.com/docs/blueprint-spec
 - https://render.com/docs/infrastructure-as-code and https://render.com/docs/docker
 - https://render.com/docs/environment-variables and https://render.com/docs/health-checks
 - https://render.com/docs/static-site-headers and https://render.com/docs/redirects-rewrites
-- https://render.com/docs/build-pipeline
+- https://render.com/docs/build-pipeline and https://render.com/docs/outbound-bandwidth
 - https://neon.com/docs/introduction/plans and https://neon.com/docs/connect/connection-pooling
 - https://grouplens.org/datasets/movielens/32m/ and the README inside the archive

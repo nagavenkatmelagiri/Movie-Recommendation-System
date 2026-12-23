@@ -11,6 +11,7 @@ python manage.py migrate --noinput
     sleep 30
   done
   # Posters and trailers. Every start continues where the last one stopped, and renews old data.
-  python manage.py fetch_posters --if-key || true
+  # Lowest priority: the free plan has a tenth of a processor, and visitors and health checks go first.
+  nice -n 19 python manage.py fetch_posters --if-key || true
 ) &
 exec gunicorn config.wsgi:application

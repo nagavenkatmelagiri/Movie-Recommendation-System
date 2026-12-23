@@ -25,9 +25,10 @@ use for research purposes, and passing the data on, also changed, under the same
 commercial use without permission and any suggestion that GroupLens or the University of Minnesota
 endorses the site.
 
-So: **keep the site free, without advertising or payments**, and leave the credit at the bottom of every
-page. The licence speaks of research and doesn't mention personal websites. If you want certainty, ask
-GroupLens at the address in the dataset's README.
+So: **keep the site free, without advertising or payments**, and leave the Credits page and
+the link to it at the bottom of every page. TMDB asks for that too. The licence speaks of research and
+doesn't mention personal websites. If you want certainty, ask GroupLens at the address in the dataset's
+README.
 
 The repository doesn't contain the data. The build of `moviezone-ml` downloads the official archive
 from GroupLens, checks it and keeps a selection of a million ratings. No page serves the files.

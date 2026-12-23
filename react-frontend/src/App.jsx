@@ -2,11 +2,12 @@ import React, { useEffect, useRef, useState } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import AdminView from "./pages/AdminView/AdminView.jsx";
 import AuthView from "./pages/AuthView/AuthView.jsx";
+import CreditsView from "./pages/CreditsView/CreditsView.jsx";
 import DashboardView from "./pages/DashboardView/DashboardView.jsx";
 import FriendsActivity from "./components/FriendsActivity/FriendsActivity.jsx";
 import MoviesView from "./pages/MoviesView/MoviesView.jsx";
 import ServerWakeNotice from "./components/Common/ServerWakeNotice.jsx";
-import SiteCredits from "./components/Common/SiteCredits.jsx";
+import SiteFooter from "./components/Common/SiteFooter.jsx";
 import NavBar from "./components/NavBar/NavBar.jsx";
 import ProfileView from "./pages/ProfileView/ProfileView.jsx";
 import WatchlistView from "./pages/WatchlistView/WatchlistView.jsx";
@@ -309,6 +310,7 @@ function AppContent() {
             </AdminRoute>
           }
         />
+        <Route path="/credits" element={<CreditsView signedIn={Boolean(token)} />} />
         <Route path="*" element={<Navigate to={token ? "/dashboard" : "/auth"} replace />} />
       </Routes>
     </>
@@ -320,7 +322,7 @@ function App() {
     <BrowserRouter>
       <ServerWakeNotice />
       <AppContent />
-      <SiteCredits />
+      <SiteFooter />
     </BrowserRouter>
   );
 }

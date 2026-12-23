@@ -196,7 +196,21 @@ test("a film with TMDB data shows its poster, description and trailer, and TMDB 
   await expect(dialog(page)).toContainText("A description from TMDB.");
   await dialog(page).getByRole("button", { name: "Watch Trailer" }).click();
   await expect(dialog(page).locator("iframe")).toHaveAttribute("src", /^https:\/\/www\.youtube\.com\/embed\/sample-t118\?/);
-  await expect(page.getByText("This product uses the TMDB API but is not endorsed or certified by TMDB.")).toBeAttached();
+  await dialog(page).getByRole("button", { name: "Close" }).first().click();
+  await page.getByRole("link", { name: "Credits" }).click();
+  await expect(page.getByText("This product uses the TMDB API but is not endorsed or certified by TMDB.")).toBeVisible();
+});
+
+test("the credits open from the sign-in page and survive a refresh, without an account", async ({ page }) => {
+  await page.goto("/auth");
+  await page.getByRole("link", { name: "Credits" }).click();
+  await expect(page).toHaveURL(/\/credits$/);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Credits", level: 1 })).toBeVisible();
+  await expect(page.getByRole("link", { name: "MovieLens" })).toBeVisible();
+  await expect(page.getByAltText("TMDB")).toBeVisible();
+  await page.getByRole("link", { name: "MovieZone" }).click();
+  await expect(page.getByRole("button", { name: /Sign In to Cinema/ })).toBeVisible();
 });
 
 test("browse the catalog by page, search and filters", async ({ page, request }) => {

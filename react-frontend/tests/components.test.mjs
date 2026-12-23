@@ -24,6 +24,12 @@ async function render(modulePath, props) {
   return renderToStaticMarkup(React.createElement(Component, props));
 }
 
+async function renderInRouter(modulePath, props) {
+  const { default: Component } = await vite.ssrLoadModule(modulePath);
+  const { MemoryRouter } = await vite.ssrLoadModule("react-router-dom");
+  return renderToStaticMarkup(React.createElement(MemoryRouter, null, React.createElement(Component, props)));
+}
+
 const MODAL = "/src/components/MovieDetailModal/MovieDetailModal.jsx";
 
 test("A3: the movie dialog keeps private notes and the public review in separate inputs", async () => {
@@ -104,9 +110,15 @@ test("the website itself never talks to TMDB's API or holds a key", async () => 
   for (const file of readdirSync(src, { recursive: true }).filter((name) => /\.jsx?$/.test(name))) {
     assert.doesNotMatch(readFileSync(new URL(file.replaceAll("\\", "/"), src), "utf8"), /api\.themoviedb|TMDB_API_KEY/, file);
   }
-  const credits = await render("/src/components/Common/SiteCredits.jsx", {});
+});
+
+test("the Credits page holds the notices MovieLens and TMDB ask for, and the footer links to it", async () => {
+  const credits = await renderInRouter("/src/pages/CreditsView/CreditsView.jsx", { signedIn: false });
   assert.match(credits, /This product uses the TMDB API but is not endorsed or certified by TMDB\./);
   assert.match(credits, /<img[^>]+alt="TMDB"/);
+  assert.match(credits, /<a href="https:\/\/grouplens\.org\/datasets\/movielens\/32m\/"[^>]*>MovieLens<\/a>, by GroupLens Research/);
+  assert.match(credits, /Non-commercial personal project/);
+  assert.match(await renderInRouter("/src/components/Common/SiteFooter.jsx", {}), /<a href="\/credits"[^>]*>Credits<\/a>/);
 });
 
 test("A4: the movie dialog says when it has no rating, overview or trailer", async () => {

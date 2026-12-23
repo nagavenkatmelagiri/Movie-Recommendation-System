@@ -13,7 +13,7 @@ without one, neither can charge you. If you reach a free limit, the site pauses 
 The two Render web services share 750 running hours a month and there are 500 build minutes.
 
 **What visitors notice:** after a quiet period, the first visit takes a minute or two, and the site says
-that the server is waking up. Recommendations can take a little longer and say "warming up". Don't use
+that the server is waking up. Recommendations can take a little longer and then load by themselves. Don't use
 a service that keeps the site awake: both services would then use up the 750 hours in about 15 days.
 
 Profile photos are kept in the database, about 20 KB each, so they need no disk.
@@ -88,7 +88,8 @@ To add or change the key later, open **Environment** in `moviezone-api`, set `TM
 1. `https://<address of moviezone-api>/health` shows `{"status": "ok"}`.
 2. `https://<address of moviezone-ml>/docs` shows "Not Found", and `/ready` asks for a key.
 3. On the site: log in, search for "Matrix", rate three films, and open the dashboard. If it says
-   "warming up", wait a minute and try again.
+   "Waking up the recommendations", they load by themselves. After three minutes without them, look at
+   the log of `moviezone-ml`.
 4. Reload on the Movies page. It must not show "Not Found".
 5. Open a second tab after 20 quiet minutes. It should say that the server is waking up, then work.
 

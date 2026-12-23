@@ -1,4 +1,7 @@
+import threading
+import time
 from io import BytesIO
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
@@ -10,7 +13,7 @@ from PIL import Image
 from rest_framework.test import APIClient
 
 from apps.accounts.models import ProfilePhoto
-from apps.accounts.pictures import AVATARS, MAX_BYTES, MAX_SIDE, SIZE
+from apps.accounts.pictures import AVATARS, MAX_BYTES, MAX_SIDE, SIZE, process_photo
 
 User = get_user_model()
 URL = '/auth/me/picture'
@@ -96,6 +99,23 @@ class PictureTests(TestCase):
         # The name and the stated type don't matter, only the content
         cache.clear()
         self.assertEqual(self.put_photo(image_bytes('PNG'), name='x.exe', kind='text/html').status_code, 200)
+
+    def test_photos_are_unpacked_one_at_a_time(self):
+        running, most = [], []
+
+        def slow(file):
+            running.append(file)
+            most.append(len(running))
+            time.sleep(0.02)
+            running.remove(file)
+
+        with patch('apps.accounts.pictures._process_photo', slow):
+            threads = [threading.Thread(target=process_photo, args=(n,)) for n in range(5)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+        self.assertEqual(most, [1] * 5)
 
     def test_avatar_new_photo_and_removal(self):
         for bad in ('nope', '', None, 5, ['popcorn'], 'photo:abc'):

@@ -5,6 +5,7 @@ A photo is stored in the database, because free hosting keeps no files. Its addr
 token, which only signed-in members get, together with the name. A new photo gets a new address.
 """
 import secrets
+import threading
 from io import BytesIO
 
 from django.contrib.auth import get_user_model
@@ -32,12 +33,20 @@ AVATARS = (
 )
 SIZE = 320  # pixels
 MAX_BYTES = 2 * 1024 * 1024
-MAX_SIDE = 4096
+MAX_SIDE = 2048  # the website sends 640
 FORMATS = ('JPEG', 'PNG', 'WEBP')
 BEHIND_TRANSPARENT = '#282623'
 
+# A small file can unpack to a large image. One at a time fits in the memory of a free server.
+_one_at_a_time = threading.Lock()
+
 
 def process_photo(file):
+    with _one_at_a_time:
+        return _process_photo(file)
+
+
+def _process_photo(file):
     """
     A square JPEG without metadata, such as the place where the photo was taken. The type is read
     from the content, never from the name.
